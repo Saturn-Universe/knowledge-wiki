@@ -170,4 +170,4 @@ npm run build
 npm test
 ```
 
-兼容用例使用已构建的 Saturn `0.1.2-dev.9` 验证四种 Mode 的 TOML 加载、八份角色工具快照、原生 `spawn_team` v3 的跨 Mode 选择、20 个工具的注册和 Skill 加载。默认查找 Windows 的 `F:/Saturn` 或 WSL2 的 `/mnt/f/Saturn`。在 WSL2 可用 `SATURN_ROOT=/mnt/f/Saturn npm test` 显式指定宿主。未找到默认仓库时，只跳过这 4 项兼容用例。
+兼容用例使用已构建的 Saturn `0.1.2-dev.9` 验证四种 Mode 的 TOML 加载、八份角色工具快照、原生 `spawn_team` v3 的跨 Mode 选择、20 个工具的注册和 Skill 加载。八份快照还会通过真实 `openai-responses` 网关发送给本地 mock fetch，验证工具定义序列化前后一致。默认查找 Windows 的 `F:/Saturn` 或 WSL2 的 `/mnt/f/Saturn`。在 WSL2 可用 `SATURN_ROOT=/mnt/f/Saturn npm test` 显式指定宿主。未找到默认仓库时，只跳过这 5 项兼容用例。

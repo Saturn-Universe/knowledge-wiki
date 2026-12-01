@@ -511,7 +511,13 @@ export function errorOutcome(error: unknown, unknownEffect = false) {
 
 export function toolDefinition(name: ToolName, pluginId: string) {
   const { schema, description, effects } = toolSpecs[name];
-  const { $schema: _schema, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
+  const { $schema: _schema, ...inputSchema } = z.toJSONSchema(schema, {
+    io: 'input', target: 'draft-07',
+    override: ({ jsonSchema }) => {
+      // Responses strips this keyword from record schemas. The handler still validates keys with Zod.
+      delete jsonSchema.propertyNames;
+    },
+  });
   return {
     name, version: '1', source: { kind: 'plugin' as const, sourceId: pluginId }, description, effects,
     inputSchema, supportsIdempotencyKey: effects !== 'non_idempotent_write' && name !== 'wiki_search',

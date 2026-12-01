@@ -14,6 +14,7 @@ describe.skipIf(!localSaturn)('Saturn 0.1.2-dev.9', () => {
   it.each([
     ['schema', 'validates and loads all four installed Mode definitions'],
     ['filter', 'freezes all eight role snapshots and selects the Verifier via native spawn_team v3'],
+    ['wire', 'sends all eight role snapshots through the openai-responses wire bridge without schema changes'],
     ['registrar', 'loads the bundle and registers tools and context through the Host adapter'],
     ['skill', 'discovers and opens the bundled Skill using the native Skill tool'],
   ])('%s · %s', async check => {
