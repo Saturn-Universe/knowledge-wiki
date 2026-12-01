@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parse } from 'smol-toml';
 
 const [root, check] = process.argv.slice(2);
 const source = fileURLToPath(new URL('..', import.meta.url));
@@ -18,7 +17,9 @@ const env = { SATURN_HOME: home, HOME: home, USERPROFILE: home };
 const logger = { info() {}, error() {} };
 const observationContext = { signal: new AbortController().signal };
 const reads = ['wiki_lint', 'wiki_orient', 'wiki_read', 'wiki_search', 'wiki_trace'];
-const writes = ['wiki_archive', 'wiki_init', 'wiki_prepare_batches', 'wiki_rebuild_index', 'wiki_upsert_page'];
+const reviewWrites = ['wiki_promote_staging', 'wiki_reject_staging', 'wiki_resolve_conflict'];
+const writes = ['wiki_archive', 'wiki_commit', 'wiki_init', 'wiki_prepare_batches', 'wiki_rebuild_index',
+  'wiki_stage_entry', 'wiki_upsert_page', ...reviewWrites];
 const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 
 try {
@@ -28,12 +29,15 @@ try {
   for (const input of ['package.json', 'mode.toml', 'templates', 'skills', 'plugin/index.mjs']) {
     cpSync(path.join(source, input), path.join(mode, input), { recursive: true });
   }
-  const { modeDefinitionsSchema, freezeContextExtensions } = await load(`${host}/context-extensions.js`);
+  const { freezeContextExtensions } = await load(`${host}/context-extensions.js`);
   const { loadHostConfiguration } = await load(`${host}/host-configuration.js`);
   const { resolveActiveMode, resolveModeToolLayers } = await load(`${host}/modes.js`);
-  const parsed = modeDefinitionsSchema.parse(parse(readFileSync(path.join(mode, 'mode.toml'), 'utf8')).modes);
+  const { resolveModeSelector } = await load('packages/core/dist/index.js');
+  const { parseProviderToml } = await load(`${host}/provider-catalog.js`);
+  const parsed = parseProviderToml(readFileSync(path.join(mode, 'mode.toml'), 'utf8'));
   const configuration = await loadHostConfiguration(workspace, undefined, env);
   const build = resolveActiveMode(configuration.catalog, 'wiki-build@1');
+  const verify = resolveActiveMode(configuration.catalog, 'wiki-verify@1');
   const query = resolveActiveMode(configuration.catalog, 'wiki-query@1');
   const { loadModePlugins } = await load(`${host}/cordis/plugin-loader.js`);
   const { adaptSaturnPlugin } = await load(`${host}/cordis/plugin-sdk-adapter.js`);
@@ -54,17 +58,22 @@ try {
   }
 
   if (check === 'schema') {
-    assert.deepEqual(Object.keys(parsed), ['wiki-build@1', 'wiki-query@1']);
-    assert.equal(configuration.modePackageDirectories.get('wiki-build@1'), mode);
-    assert.equal(configuration.modePackageDirectories.get('wiki-query@1'), mode);
+    assert.deepEqual(Object.keys(parsed.modes), ['wiki-build@1', 'wiki-verify@1', 'wiki-query@1']);
+    for (const ref of Object.keys(parsed.modes)) assert.equal(configuration.modePackageDirectories.get(ref), mode);
     assert.deepEqual(build.activeMode.reasoning, { mainEffort: 'low', workerEffort: 'medium' });
+    assert.deepEqual(verify.activeMode.reasoning, { mainEffort: 'high', workerEffort: 'high' });
+    assert.ok(verify.activeMode.tools.roles.main.allowedTools.includes('team_notify_parent'));
     assert.deepEqual(build.activeMode.team, {
       asyncCoordinator: true, defaultConcurrency: 3, maxConcurrency: 4, maxActiveDepth1: 4,
       maxDepth: 1, workerSoftCheckpointMs: 180000,
     });
   } else if (check === 'filter') {
     const { createToolsCorePlugin } = await load(`${host}/cordis/tools/tools-core-plugin.js`);
-    for (const selected of [build, query]) {
+    const { createBuiltinAgentToolsPlugin } = await load(`${host}/cordis/tools/builtin-agent-tools-plugin.js`);
+    const { createSkillRegistryService } = await load(`${host}/skills-runtime.js`);
+    const resolveWorkerModeRef = selector => resolveModeSelector(selector, build.availableModes)?.ref;
+    const workers = new Map();
+    for (const selected of [build, verify, query]) {
       const layers = resolveModeToolLayers(selected.activeMode);
       let service;
       createToolsCorePlugin({
@@ -72,31 +81,80 @@ try {
       }, true, value => createHash('sha256').update(JSON.stringify(value)).digest('hex')).apply({
         provide(name, value) { if (name === 'saturnTools') service = value; },
       });
-      if (layers.builtinAgentTools) await service.setAgentDefinitions(undefined, undefined);
+      if (layers.builtinAgentTools) {
+        const skills = await createSkillRegistryService(workspace, selected.activeMode, configuration.catalog, { env, packageRoot: mode });
+        const control = async () => ({ status: 'accepted', message: 'Accepted in the compatibility test.' });
+        const builtin = createBuiltinAgentToolsPlugin(workspace, undefined, undefined, undefined, undefined,
+          skills, async () => {}, control, control, resolveWorkerModeRef);
+        await builtin.apply({ saturnTools: service, get() {}, effect(callback) { callback(); } }, observationContext.signal);
+      }
       await register(selected, service);
       const version = service.defaultVersion({ tools: true });
       const definitions = await service.registry.snapshot({ toolSetVersion: version });
       const wikiDefinition = definitions.definitions.find(item => item.name === 'wiki_lint');
       // Register canary tools on the real registry to check the Mode filter even if a Host enables more layers.
-      for (const name of ['write_file', 'edit_file', 'apply_patch', 'shell', 'run_process', 'spawn_team', 'skill']) {
+      const canaries = ['write_file', 'edit_file', 'apply_patch', 'shell', 'run_process'];
+      if (selected === query) canaries.push('spawn_team', 'skill', 'team_notify_parent', 'team_steer_member', 'team_stop_member');
+      for (const name of canaries) {
         service.registerTool({ ...wikiDefinition, name, source: { kind: 'builtin', sourceId: 'compat-test' } },
           { async invoke() { return { effect: 'none', outcome: { status: 'success', content: [] } }; } }, [version]);
       }
-      const run = { modeRef: selected.activeMode.ref, toolSetVersion: version,
+      const run = { modeRef: selected.activeMode.ref, toolSetVersion: version, teamMaxDepth: 1,
+        teamAsyncCoordinator: selected.activeMode.team?.asyncCoordinator,
+        teamDefaultConcurrency: selected.activeMode.team?.defaultConcurrency ?? 4,
         ...await freezeContextExtensions(workspace, selected.activeMode, undefined) };
-      const names = role => service.freeze(run, { role }).toolSnapshot.definitions.map(item => item.name).sort();
+      const main = service.freeze(run, { role: 'main' }).toolSnapshot;
+      const admission = service.freeze(run, { role: 'worker' });
+      const worker = (await service.freezeWorker({ ...run, ...admission }, { members: [] })).toolSnapshot;
+      workers.set(selected.activeMode.ref, async (name, input) => {
+        const definition = worker.definitions.find(item => item.name === name);
+        assert.ok(definition, `${name} must be admitted for ${selected.activeMode.ref}`);
+        const { handler } = await service.registry.resolveFrozen(definition);
+        const result = await handler.invoke(input, observationContext);
+        assert.equal(result.outcome.status, 'success', JSON.stringify(result.outcome));
+        return result.outcome.data;
+      });
+      const names = snapshot => snapshot.definitions.map(item => item.name).sort();
       if (selected === query) {
         assert.equal(layers.workspaceTools, false);
         assert.equal(layers.processManager, false);
         assert.equal(layers.builtinAgentTools, false);
         assert.deepEqual(selected.pluginToolGrants.pluginTools['knowledge-wiki'].allowedTools.toSorted(), reads);
-        assert.deepEqual(names('main'), reads);
-        assert.deepEqual(names('worker'), reads);
+        assert.deepEqual(names(main), reads);
+        assert.deepEqual(names(worker), reads);
+      } else if (selected === build) {
+        assert.deepEqual(names(main), ['spawn_team', 'team_steer_member', 'team_stop_member', 'wiki_commit',
+          'wiki_lint', 'wiki_list_staging', 'wiki_orient', 'wiki_prepare_batches']);
+        assert.deepEqual(names(worker), ['skill', 'team_notify_parent', ...reads, 'wiki_init', 'wiki_stage_entry'].toSorted());
+        const definition = main.definitions.find(item => item.name === 'spawn_team');
+        assert.equal(definition.version, '3', 'Cross-Mode assignment requires native spawn_team v3.');
+        const { handler } = await service.registry.resolveFrozen(definition);
+        const result = await handler.invoke({ reason: 'Review the Nginx proposal',
+          members: [{ id: 'nginx-reviewer', task: 'Trace and verify the staged Nginx facts.', modeRef: 'wiki-verify@1' }],
+        }, observationContext);
+        assert.equal(result.outcome.status, 'success', JSON.stringify(result.outcome));
+        assert.equal(result.outcome.data.team.members[0].modeRef, verify.activeMode.ref);
       } else {
-        assert.deepEqual(names('main'), ['spawn_team', 'wiki_lint', 'wiki_orient', 'wiki_prepare_batches']);
-        assert.deepEqual(names('worker'), ['skill', ...reads, 'wiki_init', 'wiki_rebuild_index', 'wiki_upsert_page'].toSorted());
+        const tools = ['skill', ...reads, 'wiki_list_staging', 'wiki_rebuild_index', ...reviewWrites];
+        assert.deepEqual(names(main), tools.toSorted());
+        assert.deepEqual(names(worker), [...tools, 'team_notify_parent'].toSorted());
       }
     }
+    const extract = workers.get(build.activeMode.ref);
+    const review = workers.get(verify.activeMode.ref);
+    const read = workers.get(query.activeMode.ref);
+    await extract('wiki_init', {});
+    const statement = 'Nginx uses upstream keepalive.';
+    writeFileSync(path.join(workspace, '.saturn-wiki', 'raw', 'nginx.md'), statement);
+    await extract('wiki_stage_entry', { slug: 'nginx', title: 'Nginx proxy', type: 'entity', entries: [{
+      id: 'F-01', claim: statement, valid_from: '2025-03-01', valid_to: null,
+      source_ref: 'raw/nginx.md#L1', as_of: '2025-03-01', evidence_quote: statement,
+    }] });
+    assert.deepEqual((await read('wiki_search', { query: 'nginx' })).results, []);
+    const { staging: [proposal] } = await review('wiki_list_staging', {});
+    assert.equal((await review('wiki_trace', { source_ref: proposal.entries[0].source_ref })).text, statement);
+    await review('wiki_promote_staging', { slug: proposal.slug, expected_base_rev: proposal.base_rev });
+    assert.equal((await read('wiki_read', { slug: 'nginx' })).frontmatter.status, 'verified');
   } else if (check === 'registrar') {
     const { Registry } = await load('packages/tools/dist/index.js');
     const registry = new Registry();
@@ -106,7 +164,11 @@ try {
     assert.equal(descriptor.kind, 'saturn-registrar');
     assert.equal(descriptor.apiVersion, 1);
     const all = await registry.snapshot({ toolSetVersion: '1' });
-    assert.deepEqual(all.definitions.map(item => item.name).sort(), [...reads, ...writes].toSorted());
+    assert.deepEqual(all.definitions.map(item => item.name).sort(), [...reads, 'wiki_list_staging', ...writes].toSorted());
+    assert.equal(all.definitions.find(item => item.name === 'wiki_commit').effects, 'idempotent_write');
+    for (const name of ['wiki_stage_entry', ...reviewWrites]) {
+      assert.equal(all.definitions.find(item => item.name === name).effects, 'non_idempotent_write');
+    }
     const provider = providers.resolve('knowledge-wiki-index', '1');
     assert.equal((await provider.collect({})).background.length, 0);
     const init = await registry.resolve('wiki_init', '1');

@@ -12,8 +12,8 @@ const exec = promisify(execFile);
 
 describe.skipIf(!localSaturn)('Saturn 0.1.2-dev.9', () => {
   it.each([
-    ['schema', 'validates and loads both installed Mode definitions'],
-    ['filter', 'filters physical tool admission for query and build roles'],
+    ['schema', 'validates and loads all three installed Mode definitions'],
+    ['filter', 'freezes all six role snapshots and selects the Verifier via native spawn_team v3'],
     ['registrar', 'loads the bundle and registers tools and context through the Host adapter'],
     ['skill', 'discovers and opens the bundled Skill using the native Skill tool'],
   ])('%s · %s', async check => {
