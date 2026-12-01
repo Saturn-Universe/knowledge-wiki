@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { checkWhitelists, proven } from './gates.js';
+import { uncommittedChanges } from './git.js';
 import { byPath, canonical, INDEX_LIMIT, PAGE_LIMIT, parsePage, parseStaging, wikiLinks } from './store.js';
 import type { Store } from './store.js';
 import { ageDays, lines, WikiError } from './types.js';
@@ -91,6 +92,9 @@ export function lint(store: Store, now: Date, warnDays?: number) {
       report({ code: 'invalid-frontmatter', severity: 'error', path: filename, detail: error.message });
     }
   }
+  const uncommitted = uncommittedChanges(store);
+  if (uncommitted.length) report({ code: 'uncommitted-changes', severity: 'info', path: '.',
+    detail: `${uncommitted.length} controlled Wiki file(s) have uncommitted changes.` });
 
   const incoming = new Set<string>();
   for (const page of pages) {

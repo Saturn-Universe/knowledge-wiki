@@ -7,6 +7,7 @@ import {
   sourcedEntryToolInput, stageToolInput, trace, upsertToolInput,
 } from './gates.js';
 import type { UpsertInput } from './gates.js';
+import { commitWiki, initializeGit, planGitIgnore } from './git.js';
 import { prepareBatches } from './intake.js';
 import { lint } from './lint.js';
 import { replaceIndex, SearchIndex } from './search.js';
@@ -21,6 +22,7 @@ const initInput = z.strictObject({
   schemaTemplatePath: z.string().min(1).optional(),
   entityTypes: z.array(slug).min(1).optional(),
   tagTaxonomy: z.array(slug).optional(),
+  initGit: z.boolean().optional(),
 });
 const emptyInput = z.strictObject({});
 const prepareInput = z.strictObject({
@@ -36,7 +38,7 @@ const searchInput = z.strictObject({
 const readInput = z.strictObject({ slug });
 const traceInput = z.strictObject({ source_ref: z.string().min(1).max(1024) });
 const archiveInput = readInput.extend({ expected_rev: z.number().int().positive().optional() });
-const note = z.string().trim().min(1).max(1000).regex(/^[^\u0000-\u001f]+$/);
+const note = z.string().trim().min(1);
 const promoteInput = readInput.extend({
   expected_base_rev: z.number().int().nonnegative(), verification_note: note.optional(),
 });
@@ -45,6 +47,7 @@ const resolveInput = readInput.extend({
   expected_rev: z.number().int().positive(), winning_entry_id: factId, superseded_entry_id: factId,
   resolved_on: date, resolution_note: note.optional(), resolution_entry: sourcedEntryToolInput.optional(),
 });
+const commitInput = z.strictObject({ message: note.refine(value => !value.includes('\0')).optional(), init_repo: z.boolean().optional() });
 
 export const toolSpecs = {
   wiki_init: { schema: initInput, effects: 'idempotent_write', description: 'Initialize a Knowledge Wiki and its source intake directories.' },
@@ -62,6 +65,7 @@ export const toolSpecs = {
   wiki_promote_staging: { schema: promoteInput, effects: 'non_idempotent_write', description: 'Publish a reviewed proposal after rechecking source bytes and the published revision.' },
   wiki_reject_staging: { schema: rejectInput, effects: 'non_idempotent_write', description: 'Reject and remove a proposal with an audit reason.' },
   wiki_resolve_conflict: { schema: resolveInput, effects: 'non_idempotent_write', description: 'Close the losing fact from a dated conflict while preserving history and optionally adding a sourced resolution fact.' },
+  wiki_commit: { schema: commitInput, effects: 'idempotent_write', description: 'Commit published knowledge to the independent Wiki repository. Use init_repo to create it.' },
 } as const;
 export type ToolName = keyof typeof toolSpecs;
 
@@ -136,6 +140,11 @@ export class Wiki {
         case 'wiki_promote_staging': return this.promote(validate(promoteInput, input), now);
         case 'wiki_reject_staging': return this.reject(validate(rejectInput, input), now);
         case 'wiki_resolve_conflict': return this.resolveConflict(validate(resolveInput, input), now);
+        case 'wiki_commit': {
+          const request = validate(commitInput, input);
+          if (request.message) this.redact(request.message);
+          return commitWiki(store, request);
+        }
         case 'wiki_search': return this.search(validate(searchInput, input), now);
         case 'wiki_read': {
           const page = this.getPage(validate(readInput, input).slug);
@@ -165,6 +174,12 @@ export class Wiki {
   private init(input: z.infer<typeof initInput>, now: Date) {
     const store = this.store;
     if (store.initialized()) {
+      if (input.initGit) {
+        initializeGit(store);
+        const changes: Changes = new Map();
+        planGitIgnore(store, changes);
+        store.commit(changes, () => undefined);
+      }
       return this.withIndex(index => {
         this.openAliases(index);
         return { wiki_root: store.root, initialized: false, engine: index.engine };
@@ -184,14 +199,12 @@ export class Wiki {
     parseSchema(customized);
     store.ensureLayout();
     const manifest: Manifest = { version: 1, files: [] };
-    const ignore = ['.wiki-index.sqlite*', '.wiki-lock/', '.wiki-transaction.json', '.wiki-*.tmp*', '_meta/recalls.md'];
-    const existingIgnore = store.read('.gitignore') ?? '';
-    const extra = ignore.filter(rule => !existingIgnore.split(/\r?\n/).includes(rule));
     const changes: Changes = new Map([
-      ['.gitignore', existingIgnore.replace(/\s*$/, '') + (existingIgnore.trim() ? '\n' : '') + extra.join('\n') + '\n'],
       ['SCHEMA.md', customized], ['aliases.json', store.read('aliases.json') ?? json({})],
       ['raw/manifest.json', store.read('raw/manifest.json') ?? json(manifest)],
     ]);
+    planGitIgnore(store, changes);
+    if (input.initGit) initializeGit(store);
     planIndex(store, changes, store.pages());
     planLog(store, changes, now, 'init');
     const { engine } = store.commit(changes, () => this.rebuildDerived());
@@ -261,9 +274,10 @@ export class Wiki {
   private stage(input: z.infer<typeof stageToolInput>, now: Date) {
     const store = this.store;
     const { aliases, key, old } = this.publishedTarget(input.slug);
-    const { base_rev = old ? undefined : 0, entries, ...proposal } = input;
+    const { base_rev: expected_rev, entries, ...proposal } = input;
     const additions = entries.map(parseSourcedEntry);
-    const candidate = this.reviewedPage({ ...proposal, expected_rev: base_rev, entries: additions }, old, aliases, now);
+    const candidate = this.reviewedPage({ ...proposal, expected_rev, entries: additions }, old, aliases, now);
+    const base_rev = old?.data.rev ?? 0;
     const destination = `staging/${key}.md`;
     if (store.staging().some(item => canonical(item.data.slug, aliases) === key)) {
       fail('E_STAGING_EXISTS', 'This slug already has a pending proposal.', { slug: key });
@@ -330,6 +344,7 @@ export class Wiki {
     const page = this.reviewedPage({
       slug: key, expected_rev: actual, title, type, tags, trust_tier, confidence, sources, entries, links,
     }, old, aliases, now, digests);
+    if (input.verification_note) this.redact(input.verification_note);
     const detail = input.verification_note ? ` verification_note=${JSON.stringify(input.verification_note)}` : '';
     return this.writeReviewedPage(page, old, pages, now, `promote ${key} rev=${page.data.rev}${detail}`, filename);
   }
@@ -362,6 +377,7 @@ export class Wiki {
       entry === loser ? { ...entry, valid_to: input.resolved_on } : entry) } };
     const entries = input.resolution_entry ? [parseSourcedEntry(input.resolution_entry)] : [];
     const page = this.reviewedPage({ slug: key, expected_rev: input.expected_rev, entries }, resolved, aliases, now);
+    if (input.resolution_note) this.redact(input.resolution_note);
     const detail = input.resolution_note ? ` resolution_note=${JSON.stringify(input.resolution_note)}` : '';
     return this.writeReviewedPage(page, old, pages, now,
       `resolve_conflict ${key} rev=${page.data.rev} winner=${winner.id} superseded=${loser.id} resolved_on=${input.resolved_on}${detail}`);

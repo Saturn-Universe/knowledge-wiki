@@ -56,7 +56,7 @@ export default {
   },
 };
 
-// Operator entry point for initialization and maintenance outside the two agent Modes.
+// Operator entry point for initialization and maintenance outside the agent Modes.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [name, input = '{}', config = '{}'] = process.argv.slice(2);
   try {
