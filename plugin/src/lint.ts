@@ -1,0 +1,142 @@
+import path from 'node:path';
+import { checkWhitelists, proven } from './gates.js';
+import { byPath, canonical, INDEX_LIMIT, PAGE_LIMIT, parsePage, wikiLinks } from './store.js';
+import type { Store } from './store.js';
+import { ageDays, lines, WikiError } from './types.js';
+import type { Issue, Page, RawFile } from './types.js';
+
+function inspectIndex(store: Store, pages: Page[], report: (issue: Issue) => void) {
+  const expected = new Set(pages.map(page => page.path));
+  const seen = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (filename: string) => {
+    if (visited.has(filename)) return;
+    visited.add(filename);
+    const text = store.read(filename);
+    if (text === undefined || lines(text).length > INDEX_LIMIT) {
+      report({ code: 'index-mismatch', severity: 'error', path: filename, detail: 'Missing index file or index exceeds 150 lines.' });
+      if (text === undefined) return;
+    }
+    for (const row of lines(text)) {
+      if (!row.startsWith('- ')) continue;
+      const match = /\]\(([^()]+)\)$/.exec(row);
+      const target = match && path.posix.normalize(path.posix.join(path.posix.dirname(filename), match[1]));
+      if (target && (target === '_meta/topic-map.md' || /^_meta\/topics\/[a-z0-9-]+(?:\/[a-z0-9-]+)*\.md$/.test(target))) {
+        visit(target);
+      } else if (target && expected.has(target) && !seen.has(target)) {
+        seen.add(target);
+      } else {
+        report({ code: 'index-mismatch', severity: 'error', path: filename, detail: `Unexpected or duplicate index entry: ${target ?? row}` });
+      }
+    }
+  };
+  visit('index.md');
+  for (const filename of expected) {
+    if (!seen.has(filename)) {
+      report({ code: 'index-mismatch', severity: 'error', path: filename, detail: 'Page is missing from the index.' });
+    }
+  }
+}
+
+export function lint(store: Store, now: Date, warnDays?: number) {
+  const schema = store.schema();
+  const aliases = store.aliases();
+  const recalls = store.recalls();
+  const issues: Issue[] = [];
+  const report = (issue: Issue) => issues.push(issue);
+  const pages: Page[] = [];
+  const bySlug = new Map<string, Page>();
+  for (const filename of store.pageFiles()) {
+    const text = store.read(filename)!;
+    if (lines(text).length > PAGE_LIMIT) {
+      report({ code: 'page-bloat', severity: 'error', path: filename, detail: 'Page exceeds 200 lines.' });
+    }
+    let page: Page;
+    try { page = parsePage(filename, text); }
+    catch (error) {
+      if (!(error instanceof WikiError)) throw error;
+      const errors = error.details?.issues as { path: string }[] | undefined;
+      if (errors?.some(issue => /^entries(?:\.\d+\.(source_ref|as_of|evidence_quote))?$/.test(issue.path))) {
+        report({ code: 'missing-provenance', severity: 'error', path: filename, detail: 'A fact is missing valid provenance metadata.' });
+      }
+      report({ code: 'invalid-frontmatter', severity: 'error', path: filename, detail: error.message });
+      continue;
+    }
+    try {
+      checkWhitelists(page.data, schema);
+      if (bySlug.has(page.data.slug) || canonical(page.data.slug, aliases) !== page.data.slug ||
+          page.data.status === 'proposed' || new Set(page.data.entries.map(entry => entry.id)).size !== page.data.entries.length) {
+        throw new WikiError('E_SCHEMA_VIOLATION', 'Page slug, published status, or fact IDs are invalid.');
+      }
+    } catch (error) {
+      if (!(error instanceof WikiError)) throw error;
+      report({ code: 'invalid-frontmatter', severity: 'error', path: filename, detail: error.message });
+    }
+    bySlug.set(page.data.slug, page);
+    pages.push(page);
+  }
+
+  const incoming = new Set<string>();
+  for (const page of pages) {
+    for (const target of new Set(wikiLinks(page.body, aliases))) {
+      if (!bySlug.has(target)) {
+        report({ code: 'broken-link', severity: 'error', path: page.path, detail: `Missing wiki target: ${target}` });
+      } else if (target !== page.data.slug) incoming.add(target);
+    }
+  }
+  inspectIndex(store, pages, report);
+
+  const raw = new Map<string, RawFile | undefined>();
+  const load = (filename: string) => {
+    if (!raw.has(filename)) {
+      try { raw.set(filename, store.raw(filename)); }
+      catch (error) {
+        if (!(error instanceof WikiError)) throw error;
+        raw.set(filename, undefined);
+      }
+    }
+    return raw.get(filename);
+  };
+  const drifted = new Set<string>();
+  const checkSource = (item: { path: string; sha256: string }) => {
+    const drift = load(item.path)?.sha256 !== item.sha256;
+    if (drift && !drifted.has(item.path)) {
+      report({ code: 'raw-sha-drift', severity: 'error', path: item.path, detail: 'Raw bytes differ from a recorded digest or the file is missing.' });
+      drifted.add(item.path);
+    }
+    return drift;
+  };
+  for (const item of store.manifest().files) checkSource(item);
+
+  for (const page of pages) {
+    const { data, path: filename } = page;
+    const issue = (code: string, severity: Issue['severity'], detail: string) => report({ code, severity, path: filename, detail });
+    if (!incoming.has(data.slug)) issue('orphan', 'info', 'No other published page links to this page.');
+    if (data.status === 'conflict') issue('unresolved-conflict', 'warning', 'Conflicting facts still require review.');
+    const sources = new Set(data.sources.map(item => item.path));
+    if (data.confidence === 'low' && sources.size === 1) issue('low-confidence-single-source', 'warning', 'Low confidence with one independent source path.');
+    const sourceDrift = data.sources.map(checkSource);
+    for (const entry of data.entries) {
+      const sourcePath = entry.source_ref.split('#')[0];
+      if (!sources.has(sourcePath) || !entry.evidence_quote.trim()) {
+        issue('missing-provenance', 'error', `Fact ${entry.id} has incomplete provenance.`);
+      } else if (load(sourcePath) && data.sources.some(s => s.path === sourcePath && s.sha256 === load(sourcePath)?.sha256)) {
+        try { proven(store, entry, file => load(file)!); }
+        catch (error) {
+          if (!(error instanceof WikiError)) throw error;
+          issue('missing-provenance', 'error', `Fact ${entry.id} has no matching quotation in its cited range.`);
+        }
+      }
+    }
+    if (ageDays(data.updated, now) > (warnDays ?? schema.freshnessWarnDays) &&
+        !Object.hasOwn(recalls, data.slug) && sourceDrift.every(Boolean)) {
+      issue('stale-unrecalled', 'warning', 'The page is old, has no recalls and all recorded sources are invalid.');
+    }
+  }
+  const severityOrder = { error: 0, warning: 1, info: 2 };
+  issues.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity] ||
+    byPath(a.path, b.path) || byPath(a.code, b.code) || byPath(a.detail, b.detail));
+  const counts = { error: 0, warning: 0, info: 0 };
+  for (const issue of issues) counts[issue.severity]++;
+  return { checked_pages: pages.length, counts, issues };
+}

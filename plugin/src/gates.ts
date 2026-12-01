@@ -1,0 +1,217 @@
+import { z } from 'zod';
+import {
+  byPath, canonical, markdownLabel, PAGE_LIMIT, pagePath, serialize, wikiLinks,
+} from './store.js';
+import type { Store } from './store.js';
+import {
+  confidence, entryInput, fail, lines, pageData, slug, source, status, tier, validate, WikiError,
+} from './types.js';
+import type { EntryInput, Page, PageData, RawFile, Schema, WikiConfig } from './types.js';
+
+const sourcePattern = /^(raw\/[^#]+?)(?:#L([1-9]\d*)(?:-L([1-9]\d*))?)?$/;
+const normalize = (value: string) => value.replace(/\s+/gu, ' ').trim();
+const defaults = [
+  String.raw`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`,
+  String.raw`\bAIza[A-Za-z0-9_-]{35}\b`,
+  String.raw`\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})\b`,
+  String.raw`\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{12,})\b`,
+  String.raw`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`,
+  String.raw`\b[Bb][Ee][Aa][Rr][Ee][Rr][ \t]+[A-Za-z0-9._~+/=-]{8,}`,
+  String.raw`\b(?:aws_secret_access_key|AZURE_CLIENT_SECRET|GOOGLE_API_KEY)[ \t]*[:=][ \t]*["']?[A-Za-z0-9_+/-]{20,}={0,2}`,
+];
+
+export function createRedactor(config: WikiConfig) {
+  let patterns: RegExp[], allowed: RegExp[];
+  try {
+    patterns = [...defaults, ...config.redactPatterns].map(value => new RegExp(value, 'gu'));
+    allowed = config.redactAllowlist.map(value => new RegExp(value, 'u'));
+  } catch {
+    return fail('E_SCHEMA_VIOLATION', 'Invalid redaction regular expression.');
+  }
+  return (value: string) => {
+    for (const pattern of patterns) {
+      for (const match of value.matchAll(pattern)) {
+        if (match[0] && !allowed.some(rule => rule.test(match[0]))) {
+          fail('E_SECRET_DETECTED', 'Remove the credential or configure a narrowly scoped redaction exception.');
+        }
+      }
+    }
+  };
+}
+
+export function trace(store: Store, reference: string, load = (file: string) => store.raw(file)) {
+  const parts = sourcePattern.exec(reference);
+  if (!parts) fail('E_PATH_INVALID', 'Expected raw/path, raw/path#Lstart or raw/path#Lstart-Lend.');
+  const raw = load(parts[1]);
+  const sourceLines = lines(raw.text);
+  const start = parts[2] ? Number(parts[2]) : 1;
+  const end = parts[3] ? Number(parts[3]) : parts[2] ? start : sourceLines.length;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || end > sourceLines.length) {
+    fail('E_PATH_INVALID', 'The requested source line range is out of bounds.');
+  }
+  return {
+    path: raw.path, sha256: raw.sha256, start_line: start, end_line: end,
+    text: parts[2] ? sourceLines.slice(start - 1, end).join('\n') : raw.text,
+  };
+}
+
+export function proven(store: Store, entry: EntryInput, load?: (file: string) => RawFile) {
+  try {
+    const segment = trace(store, entry.source_ref, load);
+    const quote = normalize(entry.evidence_quote);
+    if (quote && normalize(segment.text).includes(quote)) return { path: segment.path, sha256: segment.sha256 };
+  } catch (error) {
+    if (!(error instanceof WikiError)) throw error;
+  }
+  return fail('E_PROVENANCE_FAILED', 'Evidence must match the cited raw source and line range.', { id: entry.id });
+}
+
+const title = pageData.shape.title;
+export const upsertInput = z.strictObject({
+  slug,
+  expected_rev: z.number().int().nonnegative().optional(),
+  title: title.optional(),
+  type: slug.optional(),
+  tags: z.array(slug).optional(),
+  trust_tier: tier.optional(),
+  confidence: confidence.optional(),
+  status: status.optional(),
+  sources: z.array(source).optional(),
+  entries: z.array(entryInput).min(1),
+  links: z.array(slug).optional(),
+});
+export type UpsertInput = z.infer<typeof upsertInput>;
+
+// Let the handler assign a provenance-specific code even when a field is absent.
+export const upsertToolInput = upsertInput.extend({
+  entries: z.array(entryInput.partial({ source_ref: true, as_of: true, evidence_quote: true })).min(1),
+});
+
+export function parseUpsert(input: unknown) {
+  const parsed = validate(upsertToolInput, input);
+  for (const entry of parsed.entries) {
+    if (!entry.source_ref?.trim() || !entry.as_of || !entry.evidence_quote?.trim()) {
+      fail('E_PROVENANCE_FAILED', 'source_ref, as_of and evidence_quote are required for each fact.', { id: entry.id });
+    }
+  }
+  return validate(upsertInput, parsed);
+}
+
+export function checkWhitelists(data: Pick<PageData, 'type' | 'tags'>, schema: Schema) {
+  if (!schema.entityTypes.includes(data.type) || data.tags.some(tag => !schema.tagTaxonomy.includes(tag)) ||
+      new Set(data.tags).size !== data.tags.length) {
+    fail('E_SCHEMA_VIOLATION', 'Page type and unique tags must be on the SCHEMA.md whitelists.');
+  }
+}
+
+const generated = /^<!-- wiki:facts -->\r?\n[\s\S]*?^<!-- wiki:end-facts -->(?:\r?\n|$)/m;
+
+export function renderPage(data: PageData, body: string, aliases: Record<string, string>, archived: Set<string>) {
+  const markArchived = (text: string) => text.replace(
+    /\[\[([a-z0-9-]+)(?:\|[^\]\r\n]+)?\]\](?![ \t]*\(archived\))/gi,
+    (link, target: string) => archived.has(canonical(target, aliases)) ? `${link} (archived)` : link,
+  );
+  const facts = data.entries.map(entry => {
+    const until = entry.valid_to ? ` – ${entry.valid_to} (exclusive)` : '';
+    const conflict = entry.conflict_with ? ` · CONFLICT with ${entry.conflict_with}` : '';
+    return `- **${entry.id}** · ${entry.claim} (${entry.valid_from}${until}${conflict})`;
+  });
+  const custom = body.replace(generated, '').trim();
+  return markArchived(`<!-- wiki:facts -->\n# ${markdownLabel(data.title)}\n\n${facts.join('\n')}\n<!-- wiki:end-facts -->\n` +
+    (custom ? `\n${custom}\n` : ''));
+}
+
+export function newPage(options: {
+  store: Store; input: UpsertInput; old?: Page; schema: Schema; aliases: Record<string, string>;
+  archived: Set<string>; now: Date; redact: (value: string) => void;
+}): Page {
+  const { store, input, old, schema, aliases, archived, now, redact } = options;
+  const canonicalSlug = validate(slug, canonical(input.slug, aliases));
+  if (archived.has(canonicalSlug)) fail('E_ARCHIVED', 'This slug belongs to an archived page.');
+  if ((old && old.data.rev !== input.expected_rev) || (!old && (input.expected_rev ?? 0) !== 0)) {
+    fail('E_REV_CONFLICT', 'The page revision changed. Read the current revision before retrying.', {
+      actual_rev: old?.data.rev ?? 0,
+    });
+  }
+
+  const entries = old?.data.entries.map(entry => ({ ...entry })) ?? [];
+  const originals = new Map(entries.map(entry => [entry.id, entry]));
+  const ids = new Set(originals.keys());
+  const sources = new Map((old?.data.sources ?? []).map(item => [`${item.path}#${item.sha256}`, item]));
+  const raw = new Map<string, RawFile>();
+  const load = (file: string) => {
+    let value = raw.get(file);
+    if (!value) { value = store.raw(file); raw.set(file, value); }
+    return value;
+  };
+  for (const item of input.sources ?? []) {
+    let actual: RawFile | undefined;
+    try { actual = load(item.path); }
+    catch (error) { if (!(error instanceof WikiError)) throw error; }
+    if (actual?.sha256 !== item.sha256) {
+      fail('E_PROVENANCE_FAILED', 'Declared SHA-256 does not match the raw source.', { path: item.path });
+    }
+    sources.set(`${item.path}#${item.sha256}`, item);
+  }
+  for (const { supersede_entry_id: supersede, ...entry } of input.entries) {
+    if (ids.has(entry.id)) fail('E_SCHEMA_VIOLATION', 'Fact IDs must be unique.', { id: entry.id });
+    ids.add(entry.id);
+    if (entry.valid_to && entry.valid_to <= entry.valid_from) {
+      fail('E_SCHEMA_VIOLATION', 'valid_to must be later than valid_from.', { id: entry.id });
+    }
+    if (supersede) {
+      const predecessor = originals.get(supersede);
+      if (!predecessor || predecessor.valid_to || predecessor.valid_from >= entry.valid_from || entry.conflict_with) {
+        fail('E_SCHEMA_VIOLATION', 'Supersede an open, older fact using the replacement start date.', { id: entry.id });
+      }
+      predecessor.valid_to = entry.valid_from;
+    }
+    const actual = proven(store, entry, load);
+    sources.set(`${actual.path}#${actual.sha256}`, actual);
+    entries.push(entry);
+  }
+  const byId = new Map(entries.map(entry => [entry.id, entry]));
+  for (const entry of entries) {
+    if (entry.conflict_with && (entry.conflict_with === entry.id || !byId.has(entry.conflict_with))) {
+      fail('E_SCHEMA_VIOLATION', 'conflict_with must refer to a different fact on this page.', { id: entry.id });
+    }
+  }
+  const openConflicts = entries.some(entry => entry.conflict_with && !entry.valid_to &&
+    !byId.get(entry.conflict_with)?.valid_to);
+  const requestedStatus = input.status ?? old?.data.status ?? 'verified';
+  if (requestedStatus === 'proposed' && openConflicts) {
+    fail('E_SCHEMA_VIOLATION', 'Publish conflicting facts with status conflict.');
+  }
+  if (old && old.data.status !== 'proposed' && requestedStatus === 'proposed') {
+    fail('E_SCHEMA_VIOLATION', 'A published page cannot move back to staging.');
+  }
+  const data = validate(pageData, {
+    slug: canonicalSlug,
+    title: input.title ?? old?.data.title,
+    type: input.type ?? old?.data.type,
+    rev: (old?.data.rev ?? 0) + 1,
+    created: old?.data.created ?? now.toISOString(),
+    updated: now.toISOString(),
+    tags: input.tags ?? old?.data.tags ?? [],
+    trust_tier: input.trust_tier ?? old?.data.trust_tier ?? 'unverified',
+    confidence: input.confidence ?? old?.data.confidence ?? 'medium',
+    status: openConflicts ? 'conflict' : requestedStatus,
+    sources: [...sources.values()].sort((a, b) => byPath(a.path, b.path) || byPath(a.sha256, b.sha256)),
+    entries,
+  });
+  checkWhitelists(data, schema);
+  if ((!old || old.data.status === 'proposed') && data.status !== 'proposed' && data.entries.length < schema.minEntries) {
+    fail('E_SCHEMA_VIOLATION', 'The page does not meet the SCHEMA.md minimum fact count.');
+  }
+  let body = old?.body ?? '';
+  const alreadyLinked = new Set(wikiLinks(body, aliases));
+  for (const link of new Set((input.links ?? []).map(value => canonical(value, aliases)))) {
+    if (!alreadyLinked.has(link)) body += `\n- [[${link}]]\n`;
+  }
+  body = renderPage(data, body, aliases, archived);
+  const content = serialize(data, body);
+  redact(content);
+  const count = lines(content).length;
+  if (count > PAGE_LIMIT) fail('E_PAGE_BLOAT', 'Split the facts into related pages before adding more.', { lines: count });
+  return { data, body, path: pagePath(data, schema) };
+}

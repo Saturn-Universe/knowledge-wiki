@@ -1,0 +1,237 @@
+import { DatabaseSync } from 'node:sqlite';
+import { inspectRaw, rawTitle } from './intake.js';
+import { byPath, canonical, wikiLinks } from './store.js';
+import type { Store } from './store.js';
+import type { Page, PageStatus, RawFile, Recall, Recalls } from './types.js';
+
+type Kind = 'wiki' | 'raw';
+type RecordRow = {
+  path: string; kind: Kind; slug: string | null; title: string; body: string;
+  type: string | null; tags: string; status: PageStatus | null;
+  last_recalled_at: string | null; recall_count: number;
+};
+type Ranked = RecordRow & { score: number };
+export type SearchOptions = {
+  query: string; type?: string; tags?: string[]; status?: PageStatus; limit?: number; include_raw?: boolean;
+};
+
+function tokens(text: string): string[] {
+  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .match(/\p{Script=Han}|(?:(?!\p{Script=Han})[\p{L}\p{N}])+/gu) ?? [];
+}
+
+function queryTerms(query: string, aliases: Record<string, string>) {
+  const terms = new Set(tokens(query));
+  const phrases = ' ' + [...tokens(query)].join(' ') + ' ';
+  for (const alias of Object.keys(aliases)) {
+    const target = canonical(alias, aliases);
+    if ([alias, target].some(word => phrases.includes(' ' + tokens(word).join(' ') + ' '))) {
+      for (const word of [...tokens(alias), ...tokens(target)]) terms.add(word);
+    }
+  }
+  return [...terms];
+}
+
+function occurrences(values: string[]) {
+  const counts = new Map<string, number>();
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  return counts;
+}
+
+function memoryBm25(rows: RecordRow[], terms: string[]): Ranked[] {
+  const corpus = rows.map(row => {
+    const title = tokens(row.title);
+    const body = tokens(row.body);
+    return { row, title: occurrences(title), body: occurrences(body), length: title.length + body.length };
+  });
+  const average = corpus.reduce((sum, doc) => sum + doc.length, 0) / corpus.length || 1;
+  const inverse = new Map(terms.map(term => {
+    const matching = corpus.filter(doc => doc.title.has(term) || doc.body.has(term)).length;
+    return [term, Math.log1p((corpus.length - matching + 0.5) / (matching + 0.5))];
+  }));
+  const k = 1.2;
+  const b = 0.75;
+  return corpus.map(doc => {
+    const score = terms.reduce((sum, term) => {
+      const frequency = 4 * (doc.title.get(term) ?? 0) + (doc.body.get(term) ?? 0);
+      return sum + inverse.get(term)! * frequency * (k + 1) /
+        (frequency + k * (1 - b + b * doc.length / average));
+    }, 0);
+    return { ...doc.row, score };
+  }).filter(row => row.score > 0);
+}
+
+function excerpt(text: string, terms: string[]) {
+  const normalized = text.replace(/\s+/gu, ' ').trim();
+  const lower = normalized.toLowerCase();
+  const positions = terms.map(term => lower.indexOf(term)).filter(position => position >= 0);
+  const start = positions.length ? Math.max(0, Math.min(...positions) - 65) : 0;
+  const end = start + 250;
+  return (start ? '…' : '') + normalized.slice(start, end) + (end < normalized.length ? '…' : '');
+}
+
+export class SearchIndex {
+  private readonly db: DatabaseSync;
+  readonly engine: 'fts5-bm25' | 'memory-bm25';
+
+  constructor(store: Store, forceFallback = false) {
+    this.db = new DatabaseSync(store.resolve('.wiki-index.sqlite'));
+    try {
+      this.db.exec(`
+        PRAGMA busy_timeout = 5000;
+        CREATE TABLE IF NOT EXISTS documents (
+          path TEXT PRIMARY KEY, kind TEXT NOT NULL, slug TEXT, title TEXT NOT NULL, body TEXT NOT NULL,
+          type TEXT, tags TEXT NOT NULL, status TEXT, last_recalled_at TEXT, recall_count INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS links (
+          from_slug TEXT NOT NULL, to_slug TEXT NOT NULL, PRIMARY KEY(from_slug, to_slug)
+        );
+        CREATE INDEX IF NOT EXISTS incoming_links ON links(to_slug);
+        CREATE TABLE IF NOT EXISTS index_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      `);
+      if (forceFallback) {
+        this.engine = 'memory-bm25';
+      } else {
+        try {
+          for (const kind of ['wiki', 'raw']) {
+            this.db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS ${kind}_fts USING fts5(path UNINDEXED, title, body)`);
+          }
+          this.engine = 'fts5-bm25';
+        } catch (error) {
+          if (!(error instanceof Error) || !/no such module:\s*fts5/i.test(error.message)) throw error;
+          this.engine = 'memory-bm25';
+        }
+      }
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+
+  close() { this.db.close(); }
+
+  private transaction<T>(work: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = work();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  ready(aliases: Record<string, string>) {
+    const previous = this.db.prepare('SELECT value FROM index_state WHERE key = ?').get('format')?.value;
+    return previous === JSON.stringify([1, this.engine, aliases]);
+  }
+
+  private remove(path: string, kind: Kind) {
+    if (this.engine === 'fts5-bm25') this.db.prepare(`DELETE FROM ${kind}_fts WHERE path = ?`).run(path);
+    this.db.prepare('DELETE FROM documents WHERE path = ?').run(path);
+  }
+
+  private put(row: RecordRow) {
+    this.remove(row.path, row.kind);
+    this.db.prepare('INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+      row.path, row.kind, row.slug, row.title, row.body, row.type, row.tags, row.status,
+      row.last_recalled_at, row.recall_count,
+    );
+    if (this.engine === 'fts5-bm25') {
+      this.db.prepare(`INSERT INTO ${row.kind}_fts (path, title, body) VALUES (?, ?, ?)`).run(
+        row.path, tokens(row.title).join(' '), tokens(row.body).join(' '),
+      );
+    }
+  }
+
+  private putPage(page: Page, aliases: Record<string, string>, recall?: Recall) {
+    const { data, path, body } = page;
+    this.put({
+      path, kind: 'wiki', slug: data.slug, title: data.title, body,
+      type: data.type, tags: JSON.stringify(data.tags), status: data.status,
+      last_recalled_at: recall?.last_recalled_at ?? null, recall_count: recall?.recall_count ?? 0,
+    });
+    this.db.prepare('DELETE FROM links WHERE from_slug = ?').run(data.slug);
+    const insert = this.db.prepare('INSERT INTO links VALUES (?, ?)');
+    for (const link of new Set(wikiLinks(body, aliases))) insert.run(data.slug, link);
+  }
+
+  private putRaw(file: RawFile) {
+    this.put({
+      path: file.path, kind: 'raw', slug: null, title: rawTitle(file.path), body: file.text,
+      type: null, tags: '[]', status: null, last_recalled_at: null, recall_count: 0,
+    });
+  }
+
+  rebuild(store: Store, pages: Page[], aliases: Record<string, string>, recalls: Recalls) {
+    return this.transaction(() => {
+      this.db.exec('DELETE FROM links; DELETE FROM documents');
+      if (this.engine === 'fts5-bm25') this.db.exec('DELETE FROM wiki_fts; DELETE FROM raw_fts');
+      for (const page of pages) this.putPage(page, aliases, Object.hasOwn(recalls, page.data.slug) ? recalls[page.data.slug] : undefined);
+      let rawCount = 0;
+      for (const filename of store.rawPaths()) {
+        const { file, skip } = inspectRaw(store, filename);
+        if (file && !skip) { this.putRaw(file); rawCount++; }
+      }
+      this.db.prepare('INSERT OR REPLACE INTO index_state VALUES (?, ?)').run('format', JSON.stringify([1, this.engine, aliases]));
+      return { wiki_pages: pages.length, raw_files: rawCount, engine: this.engine };
+    });
+  }
+
+  updatePages(removed: Page[], pages: Page[], aliases: Record<string, string>, recalls: Recalls) {
+    this.transaction(() => {
+      for (const page of removed) {
+        this.remove(page.path, 'wiki');
+        this.db.prepare('DELETE FROM links WHERE from_slug = ?').run(page.data.slug);
+      }
+      for (const page of pages) this.putPage(page, aliases, Object.hasOwn(recalls, page.data.slug) ? recalls[page.data.slug] : undefined);
+    });
+  }
+
+  updateRaw(removed: string[], changed: RawFile[]) {
+    this.transaction(() => {
+      for (const filename of removed) this.remove(filename, 'raw');
+      for (const file of changed) this.putRaw(file);
+    });
+  }
+
+  search(options: SearchOptions, aliases: Record<string, string>, recalls: Recalls) {
+    const terms = queryTerms(options.query, aliases);
+    if (!terms.length) return [];
+    const ranked = (kind: Kind): Ranked[] => {
+      if (this.engine === 'memory-bm25') {
+        const rows = this.db.prepare('SELECT * FROM documents WHERE kind = ?').all(kind) as RecordRow[];
+        return memoryBm25(rows, terms);
+      }
+      const table = `${kind}_fts`;
+      const expression = terms.map(term => `"${term}"`).join(' OR ');
+      return this.db.prepare(`
+        SELECT documents.*, -bm25(${table}, 0, 4, 1) AS score
+        FROM ${table} JOIN documents ON documents.path = ${table}.path
+        WHERE ${table} MATCH ?
+      `).all(expression) as Ranked[];
+    };
+    const filtered = ranked('wiki').filter(row => {
+      const tags = JSON.parse(row.tags) as string[];
+      return (!options.type || options.type === row.type) &&
+        (!options.status || options.status === row.status) && (options.tags ?? []).every(tag => tags.includes(tag));
+    });
+    const results = filtered.length || !options.include_raw ? filtered : ranked('raw');
+    return results.sort((a, b) => b.score - a.score || byPath(a.path, b.path)).slice(0, options.limit ?? 10).map(row => {
+      const recall = row.slug && Object.hasOwn(recalls, row.slug) ? recalls[row.slug] : undefined;
+      return {
+        kind: row.kind, slug: row.slug, path: row.path, title: row.title, score: row.score,
+        type: row.type, status: row.status, tags: JSON.parse(row.tags) as string[], excerpt: excerpt(row.body, terms),
+        last_recalled_at: recall?.last_recalled_at ?? null, recall_count: recall?.recall_count ?? 0,
+      };
+    });
+  }
+
+  updateRecalls(recalls: ReadonlyMap<string, Recall>) {
+    this.transaction(() => {
+      const update = this.db.prepare('UPDATE documents SET last_recalled_at = ?, recall_count = ? WHERE slug = ?');
+      for (const [slug, data] of recalls) update.run(data.last_recalled_at, data.recall_count, slug);
+    });
+  }
+}
