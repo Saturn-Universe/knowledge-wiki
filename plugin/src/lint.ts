@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { checkWhitelists, proven } from './gates.js';
-import { byPath, canonical, INDEX_LIMIT, PAGE_LIMIT, parsePage, wikiLinks } from './store.js';
+import { byPath, canonical, INDEX_LIMIT, PAGE_LIMIT, parsePage, parseStaging, wikiLinks } from './store.js';
 import type { Store } from './store.js';
 import { ageDays, lines, WikiError } from './types.js';
 import type { Issue, Page, RawFile } from './types.js';
@@ -74,6 +74,22 @@ export function lint(store: Store, now: Date, warnDays?: number) {
     }
     bySlug.set(page.data.slug, page);
     pages.push(page);
+  }
+  for (const filename of store.pageFiles('staging')) {
+    try {
+      const { data } = parseStaging(filename, store.read(filename)!);
+      const base = 'base_rev' in data ? data.base_rev : 0;
+      const current = bySlug.get(canonical(data.slug, aliases))?.data.rev ?? 0;
+      const changed = base !== current;
+      if (changed || ageDays(data.updated, now) > (warnDays ?? schema.freshnessWarnDays)) {
+        report({ code: 'stale-staging', severity: 'warning', path: filename,
+          detail: changed ? `Proposal base revision ${base} differs from published revision ${current}.`
+            : 'The proposal has been awaiting review beyond the freshness window.' });
+      }
+    } catch (error) {
+      if (!(error instanceof WikiError)) throw error;
+      report({ code: 'invalid-frontmatter', severity: 'error', path: filename, detail: error.message });
+    }
   }
 
   const incoming = new Set<string>();

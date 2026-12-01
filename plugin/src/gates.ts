@@ -83,18 +83,22 @@ export const upsertInput = z.strictObject({
 export type UpsertInput = z.infer<typeof upsertInput>;
 
 // Let the handler assign a provenance-specific code even when a field is absent.
-export const upsertToolInput = upsertInput.extend({
-  entries: z.array(entryInput.partial({ source_ref: true, as_of: true, evidence_quote: true })).min(1),
+export const sourcedEntryToolInput = entryInput.partial({ source_ref: true, as_of: true, evidence_quote: true });
+export const upsertToolInput = upsertInput.extend({ entries: z.array(sourcedEntryToolInput).min(1) });
+export const stageToolInput = upsertToolInput.omit({ expected_rev: true, status: true }).extend({
+  base_rev: z.number().int().nonnegative().optional(),
 });
+
+export function parseSourcedEntry(entry: z.infer<typeof sourcedEntryToolInput>) {
+  if (!entry.source_ref?.trim() || !entry.as_of || !entry.evidence_quote?.trim()) {
+    fail('E_PROVENANCE_FAILED', 'source_ref, as_of and evidence_quote are required for each fact.', { id: entry.id });
+  }
+  return validate(entryInput, entry);
+}
 
 export function parseUpsert(input: unknown) {
   const parsed = validate(upsertToolInput, input);
-  for (const entry of parsed.entries) {
-    if (!entry.source_ref?.trim() || !entry.as_of || !entry.evidence_quote?.trim()) {
-      fail('E_PROVENANCE_FAILED', 'source_ref, as_of and evidence_quote are required for each fact.', { id: entry.id });
-    }
-  }
-  return validate(upsertInput, parsed);
+  return { ...parsed, entries: parsed.entries.map(parseSourcedEntry) };
 }
 
 export function checkWhitelists(data: Pick<PageData, 'type' | 'tags'>, schema: Schema) {
@@ -105,6 +109,12 @@ export function checkWhitelists(data: Pick<PageData, 'type' | 'tags'>, schema: S
 }
 
 const generated = /^<!-- wiki:facts -->\r?\n[\s\S]*?^<!-- wiki:end-facts -->(?:\r?\n|$)/m;
+export const customBody = (body: string) => body.replace(generated, '').trim();
+
+export function hasOpenConflicts(entries: PageData['entries']) {
+  const open = new Set(entries.filter(entry => !entry.valid_to).map(entry => entry.id));
+  return entries.some(entry => entry.conflict_with && open.has(entry.id) && open.has(entry.conflict_with));
+}
 
 export function markArchivedLinks(text: string, aliases: Record<string, string>, archived: Set<string>) {
   return text.replace(
@@ -119,7 +129,7 @@ export function renderPage(data: PageData, body: string, aliases: Record<string,
     const conflict = entry.conflict_with ? ` · CONFLICT with ${entry.conflict_with}` : '';
     return `- **${entry.id}** · ${entry.claim} (${entry.valid_from}${until}${conflict})`;
   });
-  const custom = body.replace(generated, '').trim();
+  const custom = customBody(body);
   return markArchivedLinks(`<!-- wiki:facts -->\n# ${markdownLabel(data.title)}\n\n${facts.join('\n')}\n<!-- wiki:end-facts -->\n` +
     (custom ? `\n${custom}\n` : ''), aliases, archived);
 }
@@ -127,8 +137,9 @@ export function renderPage(data: PageData, body: string, aliases: Record<string,
 export function newPage(options: {
   store: Store; input: UpsertInput; old?: Page; schema: Schema; aliases: Record<string, string>;
   archived: Set<string>; now: Date; redact: (value: string) => void;
+  expectedDigests?: ReadonlyMap<string, string>;
 }): Page {
-  const { store, input, old, schema, aliases, archived, now, redact } = options;
+  const { store, input, old, schema, aliases, archived, now, redact, expectedDigests } = options;
   const canonicalSlug = validate(slug, canonical(input.slug, aliases));
   if (archived.has(canonicalSlug)) fail('E_ARCHIVED', 'This slug belongs to an archived page.');
   if ((old && old.data.rev !== input.expected_rev) || (!old && (input.expected_rev ?? 0) !== 0)) {
@@ -170,6 +181,9 @@ export function newPage(options: {
       predecessor.valid_to = entry.valid_from;
     }
     const actual = proven(store, entry, load);
+    if (expectedDigests && actual.sha256 !== expectedDigests.get(entry.id)) {
+      fail('E_PROVENANCE_FAILED', 'Raw bytes changed since the fact was staged.', { id: entry.id, path: actual.path });
+    }
     sources.set(`${actual.path}#${actual.sha256}`, actual);
     entries.push({ ...entry, source_sha256: actual.sha256 });
   }
@@ -179,8 +193,7 @@ export function newPage(options: {
       fail('E_SCHEMA_VIOLATION', 'conflict_with must refer to a different fact on this page.', { id: entry.id });
     }
   }
-  const openConflicts = entries.some(entry => entry.conflict_with && !entry.valid_to &&
-    !byId.get(entry.conflict_with)?.valid_to);
+  const openConflicts = hasOpenConflicts(entries);
   const requestedStatus = input.status ?? old?.data.status ?? 'verified';
   if (requestedStatus === 'proposed' && openConflicts) {
     fail('E_SCHEMA_VIOLATION', 'Publish conflicting facts with status conflict.');

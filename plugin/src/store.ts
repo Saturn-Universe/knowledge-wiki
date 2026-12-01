@@ -7,9 +7,9 @@ import lockfile from 'proper-lockfile';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import {
-  defaultDirectories, directories, fail, lines, manifestData, pageData, schemaData, slug, validate,
+  defaultDirectories, directories, fail, lines, manifestData, pageData, schemaData, slug, stagingData, validate,
 } from './types.js';
-import type { Changes, Manifest, Page, PageData, RawFile, Recalls, Schema } from './types.js';
+import type { Changes, Manifest, Page, PageData, RawFile, Recalls, Schema, StagedPage } from './types.js';
 
 export const INDEX_LIMIT = 150;
 export const PAGE_LIMIT = 200;
@@ -71,6 +71,18 @@ export function parsePage(file: string, text: string): Page {
     fail('E_SCHEMA_VIOLATION', 'A page filename must match its slug.');
   }
   return { path: file, data, body: parsed.body };
+}
+
+export function parseStaging(file: string, text: string): StagedPage | Page {
+  const parsed = frontmatter(text);
+  if (!parsed.data || typeof parsed.data !== 'object' || !Object.hasOwn(parsed.data, 'base_rev')) {
+    const legacy = parsePage(file, text);
+    if (legacy.data.status !== 'proposed') fail('E_SCHEMA_VIOLATION', 'A staged page must be proposed.');
+    return legacy;
+  }
+  const data = validate(stagingData, parsed.data);
+  if (file !== `staging/${data.slug}.md`) fail('E_SCHEMA_VIOLATION', 'A staging filename must match its slug.');
+  return { path: file, data };
 }
 
 export function pagePath(data: Pick<PageData, 'type' | 'slug' | 'status'>, schema: Schema) {
@@ -219,6 +231,10 @@ export class Store {
       fail('E_SCHEMA_VIOLATION', `Duplicate slugs in ${layer}/.`);
     }
     return pages;
+  }
+
+  staging() {
+    return this.pageFiles('staging').map(file => parseStaging(file, this.read(file)!));
   }
 
   manifest(): Manifest {

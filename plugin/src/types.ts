@@ -12,7 +12,7 @@ export const tier = z.enum(['primary', 'secondary', 'unverified']);
 export const status = z.enum(['proposed', 'verified', 'conflict', 'stale']);
 export const confidence = z.enum(['high', 'medium', 'low']);
 const oneLine = z.string().trim().min(1).regex(/^[^\r\n\u0000-\u001f]+$/);
-const factId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/);
+export const factId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/);
 export const source = z.strictObject({ path: z.string().min(1), sha256: sha });
 export const fact = z.strictObject({
   id: factId,
@@ -39,6 +39,13 @@ export const pageData = z.strictObject({
   status,
   sources: z.array(source).min(1),
   entries: z.array(fact).min(1),
+});
+export const stagingData = pageData.omit({ rev: true }).extend({
+  status: z.literal('proposed'),
+  base_rev: z.number().int().nonnegative(),
+  entries: z.array(entryInput.extend({ source_sha256: sha })).min(1),
+  links: z.array(slug),
+  has_conflict: z.boolean(),
 });
 export const schemaData = z.object({
   entityTypes: z.array(slug).min(1),
@@ -70,6 +77,8 @@ export type Source = z.infer<typeof source>;
 export type Manifest = z.infer<typeof manifestData>;
 export type ManifestFile = Manifest['files'][number];
 export type Page = { data: PageData; body: string; path: string };
+export type StagingData = z.infer<typeof stagingData>;
+export type StagedPage = { data: StagingData; path: string };
 export type RawFile = { path: string; text: string; sha256: string };
 export type Recall = { last_recalled_at: string; recall_count: number };
 export type Recalls = Record<string, Recall>;

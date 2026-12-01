@@ -2,14 +2,19 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { createRedactor, markArchivedLinks, newPage, parseUpsert, trace, upsertToolInput } from './gates.js';
+import {
+  createRedactor, customBody, hasOpenConflicts, markArchivedLinks, newPage, parseSourcedEntry, parseUpsert,
+  sourcedEntryToolInput, stageToolInput, trace, upsertToolInput,
+} from './gates.js';
+import type { UpsertInput } from './gates.js';
 import { prepareBatches } from './intake.js';
 import { lint } from './lint.js';
 import { replaceIndex, SearchIndex } from './search.js';
 import {
-  canonical, frontmatter, json, logRows, parseSchema, planIndex, planLog, serialize, Store, topicMap,
+  canonical, frontmatter, json, logRows, markdownLabel, parseSchema, parseStaging, planIndex, planLog,
+  serialize, Store, topicMap, wikiLinks,
 } from './store.js';
-import { ageDays, configData, fail, slug, status, tier, validate, WikiError } from './types.js';
+import { ageDays, configData, date, factId, fail, slug, stagingData, status, tier, validate, WikiError } from './types.js';
 import type { Changes, Manifest, Page, PageData, Recall, WikiConfig } from './types.js';
 
 const initInput = z.strictObject({
@@ -31,6 +36,15 @@ const searchInput = z.strictObject({
 const readInput = z.strictObject({ slug });
 const traceInput = z.strictObject({ source_ref: z.string().min(1).max(1024) });
 const archiveInput = readInput.extend({ expected_rev: z.number().int().positive().optional() });
+const note = z.string().trim().min(1).max(1000).regex(/^[^\u0000-\u001f]+$/);
+const promoteInput = readInput.extend({
+  expected_base_rev: z.number().int().nonnegative(), verification_note: note.optional(),
+});
+const rejectInput = readInput.extend({ reason: note });
+const resolveInput = readInput.extend({
+  expected_rev: z.number().int().positive(), winning_entry_id: factId, superseded_entry_id: factId,
+  resolved_on: date, resolution_note: note.optional(), resolution_entry: sourcedEntryToolInput.optional(),
+});
 
 export const toolSpecs = {
   wiki_init: { schema: initInput, effects: 'idempotent_write', description: 'Initialize a Knowledge Wiki and its source intake directories.' },
@@ -43,6 +57,11 @@ export const toolSpecs = {
   wiki_lint: { schema: emptyInput, effects: 'read', description: 'Check the health, links, index, and provenance of the Wiki.' },
   wiki_archive: { schema: archiveInput, effects: 'non_idempotent_write', description: 'Archive a published page and mark its inbound links as archived.' },
   wiki_rebuild_index: { schema: emptyInput, effects: 'idempotent_write', description: 'Rebuild the Markdown catalog and local full-text index from source files.' },
+  wiki_stage_entry: { schema: stageToolInput, effects: 'non_idempotent_write', description: 'Stage sourced facts for independent review. Supply base_rev for an existing published page.' },
+  wiki_list_staging: { schema: emptyInput, effects: 'read', description: 'List staged proposals, reviewable facts, sources, conflicts and current published revisions.' },
+  wiki_promote_staging: { schema: promoteInput, effects: 'non_idempotent_write', description: 'Publish a reviewed proposal after rechecking source bytes and the published revision.' },
+  wiki_reject_staging: { schema: rejectInput, effects: 'non_idempotent_write', description: 'Reject and remove a proposal with an audit reason.' },
+  wiki_resolve_conflict: { schema: resolveInput, effects: 'non_idempotent_write', description: 'Close the losing fact from a dated conflict while preserving history and optionally adding a sourced resolution fact.' },
 } as const;
 export type ToolName = keyof typeof toolSpecs;
 
@@ -110,6 +129,13 @@ export class Wiki {
         }
         case 'wiki_prepare_batches': return this.prepare(validate(prepareInput, input), now);
         case 'wiki_upsert_page': return this.upsert(parseUpsert(input), now);
+        case 'wiki_stage_entry': return this.stage(validate(stageToolInput, input), now);
+        case 'wiki_list_staging':
+          validate(emptyInput, input);
+          return this.listStaging();
+        case 'wiki_promote_staging': return this.promote(validate(promoteInput, input), now);
+        case 'wiki_reject_staging': return this.reject(validate(rejectInput, input), now);
+        case 'wiki_resolve_conflict': return this.resolveConflict(validate(resolveInput, input), now);
         case 'wiki_search': return this.search(validate(searchInput, input), now);
         case 'wiki_read': {
           const page = this.getPage(validate(readInput, input).slug);
@@ -190,7 +216,7 @@ export class Wiki {
     const aliases = store.aliases();
     const key = canonical(input.slug, aliases);
     const published = store.pages();
-    const staged = store.pages('staging');
+    const staged = store.staging().filter(item => 'body' in item);
     const matches = [...published, ...staged].filter(page => page.data.slug === key);
     if (matches.length > 1 || [...published, ...staged].some(page => page.data.slug !== key && canonical(page.data.slug, aliases) === key)) {
       fail('E_SCHEMA_VIOLATION', 'Existing pages collide with the canonical slug. Resolve aliases before writing.', { slug: key });
@@ -220,6 +246,153 @@ export class Wiki {
     const key = canonical(value, store.aliases());
     return store.pages().find(page => page.data.slug === key) ??
       fail('E_NOT_FOUND', 'Published Wiki page not found.', { slug: key });
+  }
+
+  private publishedTarget(value: string) {
+    const aliases = this.store.aliases();
+    const key = canonical(value, aliases);
+    const pages = this.store.pages();
+    if (pages.some(page => page.data.slug !== key && canonical(page.data.slug, aliases) === key)) {
+      fail('E_SCHEMA_VIOLATION', 'Existing pages collide with the canonical slug. Resolve aliases before writing.', { slug: key });
+    }
+    return { aliases, key, pages, old: pages.find(page => page.data.slug === key) };
+  }
+
+  private stage(input: z.infer<typeof stageToolInput>, now: Date) {
+    const store = this.store;
+    const { aliases, key, old } = this.publishedTarget(input.slug);
+    const { base_rev = old ? undefined : 0, entries, ...proposal } = input;
+    const additions = entries.map(parseSourcedEntry);
+    const candidate = this.reviewedPage({ ...proposal, expected_rev: base_rev, entries: additions }, old, aliases, now);
+    const destination = `staging/${key}.md`;
+    if (store.staging().some(item => canonical(item.data.slug, aliases) === key)) {
+      fail('E_STAGING_EXISTS', 'This slug already has a pending proposal.', { slug: key });
+    }
+    const facts = candidate.data.entries.slice(-additions.length).map((entry, index) => ({
+      ...entry, supersede_entry_id: additions[index].supersede_entry_id,
+    }));
+    const cited = new Set([
+      ...(input.sources ?? []).map(item => `${item.path}#${item.sha256}`),
+      ...facts.map(entry => `${entry.source_ref.split('#')[0]}#${entry.source_sha256}`),
+    ]);
+    const { rev: _revision, ...metadata } = candidate.data;
+    const data = validate(stagingData, {
+      ...metadata, base_rev, status: 'proposed', entries: facts,
+      sources: metadata.sources.filter(item => cited.has(`${item.path}#${item.sha256}`)),
+      links: [...new Set((input.links ?? []).map(link => canonical(link, aliases)))],
+      has_conflict: candidate.data.status === 'conflict',
+    });
+    const content = serialize(data, `# ${markdownLabel(data.title)}\n`);
+    this.redact(content);
+    store.write(destination, content);
+    return { slug: key, base_rev, status: data.status, path: destination };
+  }
+
+  private listStaging() {
+    const store = this.store;
+    const aliases = store.aliases();
+    const revisions = new Map(store.pages().map(page => [page.data.slug, page.data.rev]));
+    return { staging: store.staging().map(item => {
+      const { data } = item;
+      const base_rev = 'base_rev' in data ? data.base_rev : 0;
+      const current_rev = revisions.get(canonical(data.slug, aliases)) ?? 0;
+      return {
+        slug: data.slug, path: item.path, title: data.title, type: data.type, tags: data.tags,
+        base_rev, current_rev, stale: base_rev !== current_rev, entries: data.entries,
+        links: 'links' in data ? data.links : ('body' in item ? wikiLinks(customBody(item.body), aliases) : []),
+        raw_paths: [...new Set(data.sources.map(source => source.path))],
+        has_conflict: 'has_conflict' in data ? data.has_conflict : hasOpenConflicts(data.entries),
+      };
+    }) };
+  }
+
+  private promote(input: z.infer<typeof promoteInput>, now: Date) {
+    const store = this.store;
+    const { aliases, key, pages, old } = this.publishedTarget(input.slug);
+    const filename = `staging/${key}.md`;
+    const text = store.read(filename) ?? fail('E_NOT_FOUND', 'Staging proposal not found.', { slug: key });
+    const staged = parseStaging(filename, text);
+    const { data } = staged;
+    const base = 'base_rev' in data ? data.base_rev : 0;
+    const actual = old?.data.rev ?? 0;
+    if (input.expected_base_rev !== actual || base !== actual) {
+      fail('E_REV_CONFLICT', 'The proposal and expected revision must match the current published revision.', {
+        base_rev: base, actual_rev: actual,
+      });
+    }
+    const digests = new Map<string, string>();
+    const entries = data.entries.map(({ source_sha256, ...entry }) => {
+      if (source_sha256) digests.set(entry.id, source_sha256);
+      return entry;
+    });
+    const { title, type, tags, trust_tier, confidence, sources } = data;
+    const links = 'links' in data ? data.links : ('body' in staged ? wikiLinks(customBody(staged.body), aliases) : []);
+    const page = this.reviewedPage({
+      slug: key, expected_rev: actual, title, type, tags, trust_tier, confidence, sources, entries, links,
+    }, old, aliases, now, digests);
+    const detail = input.verification_note ? ` verification_note=${JSON.stringify(input.verification_note)}` : '';
+    return this.writeReviewedPage(page, old, pages, now, `promote ${key} rev=${page.data.rev}${detail}`, filename);
+  }
+
+  private reject(input: z.infer<typeof rejectInput>, now: Date) {
+    const store = this.store;
+    const requested = `staging/${input.slug}.md`;
+    const key = store.read(requested) === undefined ? canonical(input.slug, store.aliases()) : input.slug;
+    const filename = `staging/${key}.md`;
+    if (store.read(filename) === undefined) fail('E_NOT_FOUND', 'Staging proposal not found.', { slug: key });
+    this.redact(input.reason);
+    const changes: Changes = new Map([[filename, null]]);
+    planLog(store, changes, now, `reject ${key} reason=${JSON.stringify(input.reason)}`);
+    return store.commit(changes, () => ({ slug: key, rejected: true }));
+  }
+
+  private resolveConflict(input: z.infer<typeof resolveInput>, now: Date) {
+    const { aliases, key, pages, old } = this.publishedTarget(input.slug);
+    if (!old) fail('E_NOT_FOUND', 'Published Wiki page not found.', { slug: key });
+    if (old.data.rev !== input.expected_rev) {
+      fail('E_REV_CONFLICT', 'The page revision changed.', { actual_rev: old.data.rev });
+    }
+    const winner = old.data.entries.find(entry => entry.id === input.winning_entry_id);
+    const loser = old.data.entries.find(entry => entry.id === input.superseded_entry_id);
+    if (!winner || !loser || winner === loser || winner.valid_to || loser.valid_to ||
+        (winner.conflict_with !== loser.id && loser.conflict_with !== winner.id) || input.resolved_on <= loser.valid_from) {
+      fail('E_SCHEMA_VIOLATION', 'Choose two open conflicting facts and a resolution date after the losing fact begins.');
+    }
+    const resolved = { ...old, data: { ...old.data, entries: old.data.entries.map(entry =>
+      entry === loser ? { ...entry, valid_to: input.resolved_on } : entry) } };
+    const entries = input.resolution_entry ? [parseSourcedEntry(input.resolution_entry)] : [];
+    const page = this.reviewedPage({ slug: key, expected_rev: input.expected_rev, entries }, resolved, aliases, now);
+    const detail = input.resolution_note ? ` resolution_note=${JSON.stringify(input.resolution_note)}` : '';
+    return this.writeReviewedPage(page, old, pages, now,
+      `resolve_conflict ${key} rev=${page.data.rev} winner=${winner.id} superseded=${loser.id} resolved_on=${input.resolved_on}${detail}`);
+  }
+
+  private reviewedPage(input: UpsertInput, old: Page | undefined, aliases: Record<string, string>, now: Date,
+    expectedDigests?: ReadonlyMap<string, string>) {
+    const store = this.store;
+    const archived = new Set(store.pages('_archive').map(page => page.data.slug));
+    return newPage({
+      store, input: { ...input, status: 'verified' }, old, schema: store.schema(), aliases, archived,
+      now, redact: this.redact, expectedDigests,
+    });
+  }
+
+  private writeReviewedPage(page: Page, old: Page | undefined, pages: Page[], now: Date, action: string, staging?: string) {
+    const store = this.store;
+    if (old?.path !== page.path && store.read(page.path) !== undefined) {
+      fail('E_SCHEMA_VIOLATION', 'The destination page already exists.');
+    }
+    this.redact(action);
+    const changes: Changes = new Map([[page.path, serialize(page.data, page.body)]]);
+    if (old && old.path !== page.path) changes.set(old.path, null);
+    if (staging) changes.set(staging, null);
+    const published = [...pages.filter(item => item !== old), page];
+    planIndex(store, changes, published);
+    planLog(store, changes, now, action);
+    return store.commit(changes, () => {
+      this.rebuildDerived(published);
+      return { slug: page.data.slug, rev: page.data.rev, status: page.data.status, path: page.path };
+    });
   }
 
   private search(input: z.infer<typeof searchInput>, now: Date) {
