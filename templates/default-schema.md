@@ -19,3 +19,7 @@ a result. Leave empty drafts, routine logs, and unsubstantiated speculation in r
 Trust tiers are `primary` for first-hand records, `secondary` for summaries,
 and `unverified` for material of unknown origin. A trust tier describes source
 origin. Confidence describes how strongly the cited evidence supports the fact.
+
+To use typed relations, declare the allowed relation slugs in the optional
+`relationTypes` list. Pages can then include edges with a type, a target slug,
+and an optional note. The default schema leaves typed relations disabled.

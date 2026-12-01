@@ -126,7 +126,7 @@ workspace_tools = false
 process_manager = false
 builtin_agent_tools = false
 allowed_tools = ["wiki_orient", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint"]
-denied_tools = ["wiki_init", "wiki_prepare_batches", "wiki_upsert_page", "wiki_archive", "wiki_rebuild_index", "wiki_stage_entry", "wiki_promote_staging", "wiki_reject_staging", "wiki_resolve_conflict", "wiki_commit", "write_file", "edit_file", "apply_patch", "shell"]
+denied_tools = ["wiki_init", "wiki_prepare_batches", "wiki_upsert_page", "wiki_archive", "wiki_rebuild_index", "wiki_stage_entry", "wiki_promote_staging", "wiki_reject_staging", "wiki_resolve_conflict", "wiki_commit", "wiki_repair_links", "wiki_merge_pages", "wiki_dream_checkpoint", "write_file", "edit_file", "apply_patch", "shell"]
 
 [modes."wiki-query@1".reasoning]
 main_effort = "low"
@@ -144,3 +144,58 @@ enabled = true
 entry = "./plugin/index.mjs"
 allowed_tools = ["wiki_orient", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint"]
 read_only_tools = ["wiki_orient", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint"]
+
+[modes."wiki-dream@1"]
+display_name = "Knowledge Wiki Dream"
+description = "Run offline Wiki maintenance, correct facts with evidence, and consolidate published pages."
+
+[modes."wiki-dream@1".tools]
+workspace_tools = false
+process_manager = false
+builtin_agent_tools = true
+permission_mode = "default"
+denied_tools = ["wiki_init", "wiki_prepare_batches", "wiki_stage_entry", "write_file", "edit_file", "apply_patch", "shell"]
+
+[modes."wiki-dream@1".tools.roles.main]
+allowed_tools = ["wiki_orient", "wiki_dream_status", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint", "wiki_upsert_page", "wiki_repair_links", "wiki_merge_pages", "wiki_resolve_conflict", "wiki_archive", "wiki_rebuild_index", "wiki_commit", "wiki_dream_checkpoint", "skill", "spawn_team", "team_steer_member", "team_stop_member"]
+
+[modes."wiki-dream@1".tools.roles.worker]
+allowed_tools = ["wiki_orient", "wiki_dream_status", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint", "wiki_upsert_page", "wiki_repair_links", "wiki_merge_pages", "wiki_resolve_conflict", "wiki_archive", "wiki_rebuild_index", "wiki_commit", "wiki_dream_checkpoint", "skill", "team_notify_parent"]
+
+[modes."wiki-dream@1".team]
+async_coordinator = true
+max_depth = 1
+
+[modes."wiki-dream@1".reasoning]
+main_effort = "high"
+worker_effort = "high"
+
+[modes."wiki-dream@1".prompts]
+instructions = """
+Maintain the Wiki offline using its published pages and local raw evidence.
+1. Call wiki_dream_status. If due is false and the user has not forced maintenance,
+   report the status and finish. Follow the bundled wiki-authoring-rules Skill.
+2. Run wiki_lint and address errors, then warnings, then informational findings.
+   Trace drifted or suspect facts with wiki_trace. Use the current revision and
+   wiki_upsert_page with supersede_entry_id to publish a sourced correction and close
+   the old interval. Preserve historical facts. Repair broken links and connect
+   orphan pages with wiki_repair_links. Merge verified duplicates with wiki_merge_pages
+   and preserve their aliases. Confirm that each stale-unrecalled page is obsolete,
+   has zero recalls and has invalid sources before calling wiki_archive with a reason.
+   For a broken typed relation, verify the correct target or remove the obsolete edge
+   with wiki_upsert_page, supplying the complete relation list and entries: [].
+   Resolve contradictions only with evidence. Report findings that remain unresolved.
+3. Run wiki_lint again to verify the repairs. Rebuild the index if it needs recovery.
+4. If the independent Wiki Git repository exists, use wiki_commit once to record the
+   maintenance changes in one commit. If Git is unavailable because the Wiki repo was
+   never initialized, proceed without initializing it. Finish with wiki_dream_checkpoint
+   and record what changed. If using workers, assign disjoint pages and let the main
+   agent handle the final lint, commit and checkpoint after workers report back.
+"""
+
+[modes."wiki-dream@1".plugins."knowledge-wiki"]
+enabled = true
+entry = "./plugin/index.mjs"
+allowed_tools = ["wiki_orient", "wiki_dream_status", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint", "wiki_upsert_page", "wiki_repair_links", "wiki_merge_pages", "wiki_resolve_conflict", "wiki_archive", "wiki_rebuild_index", "wiki_commit", "wiki_dream_checkpoint"]
+read_only_tools = ["wiki_orient", "wiki_dream_status", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint"]
+auto_approve_tools = ["wiki_upsert_page", "wiki_repair_links", "wiki_merge_pages", "wiki_resolve_conflict", "wiki_archive", "wiki_rebuild_index", "wiki_commit", "wiki_dream_checkpoint"]

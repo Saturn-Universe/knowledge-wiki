@@ -13,6 +13,12 @@ description: Compile dated, source-backed Wiki facts and preserve evidence when 
 - For contradictory evidence, add the second claim with `conflict_with` set to the first fact's ID. Keep both citations. The page stays in `conflict` status while any contradiction remains open.
 - Keep pages at 200 lines or fewer. Split growing pages by subtopic or decision and link the new pages through the `links` field.
 
+## Domain schema and redaction
+
+- For a services Wiki, a custom SCHEMA.md can declare `entityTypes: [service, decision]`, `tagTaxonomy: [deployment, reliability]` and `typeDirectories: { service: entities, decision: decisions }`.
+- Use typed edges only if SCHEMA.md declares a `relationTypes` whitelist such as `[depends-on, replaces]`. A page can supply `relations: [{ type: depends-on, target: config-store }]`. Optional notes are limited to 160 characters. Use the graph context from `wiki_read` to follow edges in either direction.
+- Use the same redaction settings in all writing Modes. A narrowly scoped `redactAllowlist` entry such as `'^fixture_id=[a-f0-9]{64}$'` can exempt a known technical fingerprint matched by a custom rule.
+
 ## Extractor submission
 
 - Call `wiki_stage_entry` once per assigned canonical slug. A new page has `base_rev: 0`. For an update, use `wiki_read` and supply its current revision as `base_rev`.
@@ -25,3 +31,10 @@ description: Compile dated, source-backed Wiki facts and preserve evidence when 
 - Call `wiki_trace` for every proposed `source_ref`. Locate the quotation in its original context, then check whether it supports the full claim. Check conditions, exceptions, time ranges and applicable versions. Check for over-inference and unmarked contradictions.
 - For a supported proposal, call `wiki_promote_staging` with the reviewed `expected_base_rev` and a short `verification_note`. The tool rechecks original bytes and the published revision before writing. For an unsupported or stale proposal, call `wiki_reject_staging` with the specific reason.
 - Preserve contradictory facts when their citations both support them. Use `wiki_resolve_conflict` when evidence establishes a winner and a resolution date. The superseded fact keeps its citation and receives an exclusive `valid_to`.
+
+## Offline Dreaming
+
+1. Run `wiki_dream_status` first. Continue when both activity gates are met, on a first run with activity, or when the user explicitly forces maintenance.
+2. Review `wiki_lint` in severity order. Trace suspected facts to raw evidence and use `wiki_upsert_page` with `supersede_entry_id` to keep the old fact and its provenance. Use `wiki_repair_links` for missing links and isolated pages. Merge confirmed duplicate pages with `wiki_merge_pages`. Archive an obsolete zero-recall page with `wiki_archive` and a reason after verifying that its sources are invalid.
+3. Run `wiki_lint` again and report remaining findings. Treat drift in evidence still cited by current facts as an error.
+4. If the Wiki has its own Git repository, use `wiki_commit` once. Then save the maintenance summary and action counts with `wiki_dream_checkpoint`.
