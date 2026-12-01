@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { renameSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { inspectRaw, rawTitle } from './intake.js';
 import { byPath, canonical, wikiLinks } from './store.js';
@@ -21,16 +23,19 @@ function tokens(text: string): string[] {
 }
 
 function queryTerms(query: string, aliases: Record<string, string>) {
-  const terms = new Set(tokens(query));
-  const phrases = ' ' + [...tokens(query)].join(' ') + ' ';
-  for (const alias of Object.keys(aliases)) {
-    const target = canonical(alias, aliases);
-    if ([alias, target].some(word => phrases.includes(' ' + tokens(word).join(' ') + ' '))) {
-      for (const word of [...tokens(alias), ...tokens(target)]) terms.add(word);
-    }
+  const words = tokens(query);
+  const terms = new Set(words);
+  const phrase = ' ' + words.join(' ') + ' ';
+  const expansions = Object.keys(aliases).map(alias => [alias, canonical(alias, aliases)] as const);
+  const targets = new Set(expansions.filter(pair => pair
+    .some(value => phrase.includes(' ' + tokens(value).join(' ') + ' '))).map(([, target]) => target));
+  for (const [alias, target] of expansions) {
+    if (targets.has(target)) for (const word of [...tokens(alias), ...tokens(target)]) terms.add(word);
   }
   return [...terms];
 }
+
+const searchableTitle = (row: RecordRow) => row.slug ? `${row.title} ${row.slug}` : row.title;
 
 function occurrences(values: string[]) {
   const counts = new Map<string, number>();
@@ -40,7 +45,7 @@ function occurrences(values: string[]) {
 
 function memoryBm25(rows: RecordRow[], terms: string[]): Ranked[] {
   const corpus = rows.map(row => {
-    const title = tokens(row.title);
+    const title = tokens(searchableTitle(row));
     const body = tokens(row.body);
     return { row, title: occurrences(title), body: occurrences(body), length: title.length + body.length };
   });
@@ -74,8 +79,8 @@ export class SearchIndex {
   private readonly db: DatabaseSync;
   readonly engine: 'fts5-bm25' | 'memory-bm25';
 
-  constructor(store: Store, forceFallback = false) {
-    this.db = new DatabaseSync(store.resolve('.wiki-index.sqlite'));
+  constructor(store: Store, forceFallback = false, filename = '.wiki-index.sqlite') {
+    this.db = new DatabaseSync(store.resolve(filename));
     try {
       this.db.exec(`
         PRAGMA busy_timeout = 5000;
@@ -124,7 +129,7 @@ export class SearchIndex {
 
   ready(aliases: Record<string, string>) {
     const previous = this.db.prepare('SELECT value FROM index_state WHERE key = ?').get('format')?.value;
-    return previous === JSON.stringify([1, this.engine, aliases]);
+    return previous === JSON.stringify([2, this.engine, aliases]);
   }
 
   private remove(path: string, kind: Kind) {
@@ -140,7 +145,7 @@ export class SearchIndex {
     );
     if (this.engine === 'fts5-bm25') {
       this.db.prepare(`INSERT INTO ${row.kind}_fts (path, title, body) VALUES (?, ?, ?)`).run(
-        row.path, tokens(row.title).join(' '), tokens(row.body).join(' '),
+        row.path, tokens(searchableTitle(row)).join(' '), tokens(row.body).join(' '),
       );
     }
   }
@@ -174,7 +179,7 @@ export class SearchIndex {
         const { file, skip } = inspectRaw(store, filename);
         if (file && !skip) { this.putRaw(file); rawCount++; }
       }
-      this.db.prepare('INSERT OR REPLACE INTO index_state VALUES (?, ?)').run('format', JSON.stringify([1, this.engine, aliases]));
+      this.db.prepare('INSERT OR REPLACE INTO index_state VALUES (?, ?)').run('format', JSON.stringify([2, this.engine, aliases]));
       return { wiki_pages: pages.length, raw_files: rawCount, engine: this.engine };
     });
   }
@@ -194,6 +199,19 @@ export class SearchIndex {
       for (const filename of removed) this.remove(filename, 'raw');
       for (const file of changed) this.putRaw(file);
     });
+  }
+
+  syncRaw(store: Store) {
+    const pending = new Map(this.db.prepare("SELECT path, body FROM documents WHERE kind = 'raw'").all()
+      .map(row => [String(row.path), String(row.body)]));
+    const changed: RawFile[] = [];
+    for (const filename of store.rawPaths()) {
+      const { file, skip } = inspectRaw(store, filename);
+      if (!file || skip) continue;
+      if (pending.get(filename) !== file.text) changed.push(file);
+      pending.delete(filename);
+    }
+    if (pending.size || changed.length) this.updateRaw([...pending.keys()], changed);
   }
 
   search(options: SearchOptions, aliases: Record<string, string>, recalls: Recalls) {
@@ -234,4 +252,20 @@ export class SearchIndex {
       for (const [slug, data] of recalls) update.run(data.last_recalled_at, data.recall_count, slug);
     });
   }
+}
+
+export function replaceIndex(
+  store: Store, pages: Page[], aliases: Record<string, string>, recalls: Recalls, forceFallback?: boolean,
+) {
+  const filename = `.wiki-${randomUUID()}.tmp`;
+  const temporary = store.resolve(filename);
+  const destination = store.resolve('.wiki-index.sqlite');
+  try {
+    const index = new SearchIndex(store, forceFallback, filename);
+    let result: ReturnType<SearchIndex['rebuild']>;
+    try { result = index.rebuild(store, pages, aliases, recalls); }
+    finally { index.close(); }
+    renameSync(temporary, destination);
+    return result;
+  } finally { rmSync(temporary, { force: true }); }
 }

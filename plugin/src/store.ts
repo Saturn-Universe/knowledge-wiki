@@ -166,12 +166,12 @@ export class Store {
     }
   }
 
-  commit(changes: Changes, updateDerived: () => void) {
+  commit<T>(changes: Changes, updateDerived: () => T) {
     if (changes.size === 0) return updateDerived();
     const records = [...changes];
     for (const [file] of records) this.checkChange(file);
     this.write(journal, json(records));
-    this.apply(records, updateDerived);
+    return this.apply(records, updateDerived);
   }
 
   recover(updateDerived: () => void) {
@@ -188,14 +188,15 @@ export class Store {
     this.resolve(file);
   }
 
-  private apply(records: [string, string | null][], updateDerived: () => void) {
+  private apply<T>(records: [string, string | null][], updateDerived: () => T) {
     for (const [file] of records) this.checkChange(file);
     for (const [file, content] of records) {
       if (content === null) rmSync(this.resolve(file), { force: true });
       else this.write(file, content);
     }
-    updateDerived();
+    const result = updateDerived();
     rmSync(this.resolve(journal));
+    return result;
   }
 
   schema() {

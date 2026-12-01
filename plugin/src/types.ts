@@ -23,8 +23,9 @@ export const fact = z.strictObject({
   as_of: date,
   evidence_quote: z.string().min(1).max(1200),
   conflict_with: factId.optional(),
+  source_sha256: sha.optional(),
 });
-export const entryInput = fact.extend({ supersede_entry_id: factId.optional() });
+export const entryInput = fact.omit({ source_sha256: true }).extend({ supersede_entry_id: factId.optional() });
 export const pageData = z.strictObject({
   slug,
   title: oneLine.max(180),

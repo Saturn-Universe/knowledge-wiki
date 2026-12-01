@@ -106,19 +106,22 @@ export function checkWhitelists(data: Pick<PageData, 'type' | 'tags'>, schema: S
 
 const generated = /^<!-- wiki:facts -->\r?\n[\s\S]*?^<!-- wiki:end-facts -->(?:\r?\n|$)/m;
 
-export function renderPage(data: PageData, body: string, aliases: Record<string, string>, archived: Set<string>) {
-  const markArchived = (text: string) => text.replace(
+export function markArchivedLinks(text: string, aliases: Record<string, string>, archived: Set<string>) {
+  return text.replace(
     /\[\[([a-z0-9-]+)(?:\|[^\]\r\n]+)?\]\](?![ \t]*\(archived\))/gi,
     (link, target: string) => archived.has(canonical(target, aliases)) ? `${link} (archived)` : link,
   );
+}
+
+export function renderPage(data: PageData, body: string, aliases: Record<string, string>, archived: Set<string>) {
   const facts = data.entries.map(entry => {
     const until = entry.valid_to ? ` – ${entry.valid_to} (exclusive)` : '';
     const conflict = entry.conflict_with ? ` · CONFLICT with ${entry.conflict_with}` : '';
     return `- **${entry.id}** · ${entry.claim} (${entry.valid_from}${until}${conflict})`;
   });
   const custom = body.replace(generated, '').trim();
-  return markArchived(`<!-- wiki:facts -->\n# ${markdownLabel(data.title)}\n\n${facts.join('\n')}\n<!-- wiki:end-facts -->\n` +
-    (custom ? `\n${custom}\n` : ''));
+  return markArchivedLinks(`<!-- wiki:facts -->\n# ${markdownLabel(data.title)}\n\n${facts.join('\n')}\n<!-- wiki:end-facts -->\n` +
+    (custom ? `\n${custom}\n` : ''), aliases, archived);
 }
 
 export function newPage(options: {
@@ -134,7 +137,7 @@ export function newPage(options: {
     });
   }
 
-  const entries = old?.data.entries.map(entry => ({ ...entry })) ?? [];
+  const entries: PageData['entries'] = old?.data.entries.map(entry => ({ ...entry })) ?? [];
   const originals = new Map(entries.map(entry => [entry.id, entry]));
   const ids = new Set(originals.keys());
   const sources = new Map((old?.data.sources ?? []).map(item => [`${item.path}#${item.sha256}`, item]));
@@ -168,7 +171,7 @@ export function newPage(options: {
     }
     const actual = proven(store, entry, load);
     sources.set(`${actual.path}#${actual.sha256}`, actual);
-    entries.push(entry);
+    entries.push({ ...entry, source_sha256: actual.sha256 });
   }
   const byId = new Map(entries.map(entry => [entry.id, entry]));
   for (const entry of entries) {

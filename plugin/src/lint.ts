@@ -118,9 +118,11 @@ export function lint(store: Store, now: Date, warnDays?: number) {
     const sourceDrift = data.sources.map(checkSource);
     for (const entry of data.entries) {
       const sourcePath = entry.source_ref.split('#')[0];
-      if (!sources.has(sourcePath) || !entry.evidence_quote.trim()) {
+      const cited = data.sources.filter(item => item.path === sourcePath &&
+        (!entry.source_sha256 || item.sha256 === entry.source_sha256));
+      if (!cited.length || !entry.evidence_quote.trim()) {
         issue('missing-provenance', 'error', `Fact ${entry.id} has incomplete provenance.`);
-      } else if (load(sourcePath) && data.sources.some(s => s.path === sourcePath && s.sha256 === load(sourcePath)?.sha256)) {
+      } else if (cited.some(item => item.sha256 === load(sourcePath)?.sha256)) {
         try { proven(store, entry, file => load(file)!); }
         catch (error) {
           if (!(error instanceof WikiError)) throw error;

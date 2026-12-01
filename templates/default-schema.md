@@ -1,6 +1,6 @@
 ---
 entityTypes: [entity, concept, decision, conflict]
-tagTaxonomy: [architecture, configuration, operations, reliability, troubleshooting]
+tagTaxonomy: [reference, policy, process, architecture, configuration, operations, reliability, troubleshooting]
 typeDirectories:
   entity: entities
   concept: concepts
@@ -13,8 +13,8 @@ minEntries: 1
 
 Capture reusable facts about the workspace and its operating context. A page needs at
 least one concise, dated fact backed by a verifiable quotation from a raw source.
-Prefer configuration behavior, architecture decisions, and repeatable diagnoses.
-Leave empty drafts, routine logs, and unsubstantiated speculation in raw intake.
+Prefer facts that inform a decision, explain a process, or help someone reproduce
+a result. Leave empty drafts, routine logs, and unsubstantiated speculation in raw intake.
 
 Trust tiers are `primary` for first-hand records, `secondary` for summaries,
 and `unverified` for material of unknown origin. A trust tier describes source

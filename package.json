@@ -7,7 +7,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "build": "tsc --noEmit && esbuild plugin/src/index.ts --bundle --platform=node --target=node22 --format=esm --outfile=plugin/index.mjs",
+    "build": "tsc --noEmit && esbuild plugin/src/index.ts --bundle --platform=node --target=node22 --format=esm --legal-comments=inline --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=plugin/index.mjs",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && vitest run"
   },

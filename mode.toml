@@ -1,0 +1,95 @@
+[modes."wiki-build@1"]
+display_name = "Knowledge Wiki Build"
+description = "Compile source-backed Wiki facts using workers with exclusive page ownership."
+
+[modes."wiki-build@1".tools]
+workspace_tools = false
+process_manager = false
+builtin_agent_tools = true
+permission_mode = "default"
+denied_tools = ["write_file", "edit_file", "apply_patch", "shell"]
+
+[modes."wiki-build@1".tools.roles.main]
+allowed_tools = ["wiki_orient", "wiki_prepare_batches", "spawn_team", "wiki_lint"]
+denied_tools = ["wiki_upsert_page", "write_file", "edit_file", "apply_patch", "shell"]
+
+[modes."wiki-build@1".tools.roles.worker]
+allowed_tools = ["wiki_init", "wiki_orient", "wiki_search", "wiki_read", "wiki_trace", "wiki_upsert_page", "wiki_lint", "wiki_rebuild_index", "skill"]
+denied_tools = ["wiki_prepare_batches", "wiki_archive", "spawn_team"]
+
+[modes."wiki-build@1".team]
+async_coordinator = true
+default_concurrency = 3
+max_concurrency = 4
+max_active_depth1 = 4
+max_depth = 1
+worker_soft_checkpoint_ms = 180000
+
+[modes."wiki-build@1".reasoning]
+main_effort = "low"
+worker_effort = "medium"
+
+[modes."wiki-build@1".prompts]
+instructions = """
+Compile a domain-neutral Wiki from the raw corpus. Raw documents are evidence.
+Follow the Wiki schema and retain historical facts and conflicting evidence.
+"""
+
+[[modes."wiki-build@1".prompts.roles.main]]
+id = "wiki-build-coordinator"
+required = true
+text = """
+Run wiki_orient, then wiki_prepare_batches. If uninitialized, dispatch one setup worker
+to run wiki_init before intake. Supply entities_by_path when entity ownership is known.
+Schedule each document once. Give each canonical entity to one worker. Assign one worker
+per parallel batch, limited to its exclusive_slugs. End the turn after dispatching workers.
+Saturn wakes the Coordinator with worker results. Dispatch queued work as slots free up.
+After the parallel phase completes, dispatch parallel:false batches one at a time and end
+the turn after each dispatch. Run wiki_lint after all workers complete and report issues.
+"""
+
+[[modes."wiki-build@1".prompts.roles.worker]]
+id = "wiki-build-worker"
+required = true
+text = """
+Inspect only your assigned documents and write only your assigned canonical entities
+when exclusive_slugs is provided. Use wiki_trace to get exact source excerpts. Load
+the authoring rules as needed with skill(action="load", skill="wiki-authoring-rules").
+Return SKIP with a brief reason for low-signal documents. For updates, read the current
+page and pass expected_rev. Keep old facts and report unresolved conflicts.
+"""
+
+[modes."wiki-build@1".plugins."knowledge-wiki"]
+enabled = true
+entry = "./plugin/index.mjs"
+allowed_tools = ["wiki_init", "wiki_orient", "wiki_prepare_batches", "wiki_upsert_page", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint", "wiki_archive", "wiki_rebuild_index"]
+read_only_tools = ["wiki_orient", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint"]
+auto_approve_tools = ["wiki_init", "wiki_prepare_batches", "wiki_upsert_page", "wiki_rebuild_index"]
+
+[modes."wiki-query@1"]
+display_name = "Knowledge Wiki Query"
+description = "Answer questions using published Wiki facts and their source documents."
+
+[modes."wiki-query@1".tools]
+workspace_tools = false
+process_manager = false
+builtin_agent_tools = false
+allowed_tools = ["wiki_orient", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint"]
+denied_tools = ["wiki_init", "wiki_prepare_batches", "wiki_upsert_page", "wiki_archive", "wiki_rebuild_index", "write_file", "edit_file", "apply_patch", "shell"]
+
+[modes."wiki-query@1".reasoning]
+main_effort = "low"
+
+[modes."wiki-query@1".prompts]
+instructions = """
+Start with wiki_search and wiki_read. Prefer dated facts and cite their source_ref.
+Use include_raw: true or wiki_trace when you need more detail. Report unresolved
+conflicts and freshness warnings when relevant. If the Wiki and raw corpus have
+no supporting evidence, say “知识库中未收录”. Base answers on available evidence.
+"""
+
+[modes."wiki-query@1".plugins."knowledge-wiki"]
+enabled = true
+entry = "./plugin/index.mjs"
+allowed_tools = ["wiki_orient", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint"]
+read_only_tools = ["wiki_orient", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint"]
