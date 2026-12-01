@@ -4,7 +4,7 @@ import {
 } from './store.js';
 import type { Store } from './store.js';
 import {
-  confidence, entryInput, fail, lines, pageData, slug, source, status, tier, validate, WikiError,
+  confidence, entryInput, fail, lines, pageData, relation, slug, source, status, tier, validate, WikiError,
 } from './types.js';
 import type { EntryInput, Page, PageData, RawFile, Schema, WikiConfig } from './types.js';
 
@@ -79,14 +79,16 @@ export const upsertInput = z.strictObject({
   sources: z.array(source).optional(),
   entries: z.array(entryInput).min(1),
   links: z.array(slug).optional(),
+  relations: z.array(relation).optional(),
 });
 export type UpsertInput = z.infer<typeof upsertInput>;
 
 // Let the handler assign a provenance-specific code even when a field is absent.
 export const sourcedEntryToolInput = entryInput.partial({ source_ref: true, as_of: true, evidence_quote: true });
-export const upsertToolInput = upsertInput.extend({ entries: z.array(sourcedEntryToolInput).min(1) });
+export const upsertToolInput = upsertInput.extend({ entries: z.array(sourcedEntryToolInput) });
 export const stageToolInput = upsertToolInput.omit({ expected_rev: true, status: true }).extend({
   base_rev: z.number().int().nonnegative().optional(),
+  entries: z.array(sourcedEntryToolInput).min(1),
 });
 
 export function parseSourcedEntry(entry: z.infer<typeof sourcedEntryToolInput>) {
@@ -98,14 +100,29 @@ export function parseSourcedEntry(entry: z.infer<typeof sourcedEntryToolInput>) 
 
 export function parseUpsert(input: unknown) {
   const parsed = validate(upsertToolInput, input);
+  if (!parsed.entries.length && (parsed.relations === undefined || !parsed.expected_rev)) {
+    fail('E_SCHEMA_VIOLATION', 'Supply at least one fact, or update the relations of an existing page.');
+  }
   return { ...parsed, entries: parsed.entries.map(parseSourcedEntry) };
 }
 
-export function checkWhitelists(data: Pick<PageData, 'type' | 'tags'>, schema: Schema) {
+export function checkWhitelists(data: Pick<PageData, 'type' | 'tags' | 'relations'>, schema: Schema) {
   if (!schema.entityTypes.includes(data.type) || data.tags.some(tag => !schema.tagTaxonomy.includes(tag)) ||
       new Set(data.tags).size !== data.tags.length) {
     fail('E_SCHEMA_VIOLATION', 'Page type and unique tags must be on the SCHEMA.md whitelists.');
   }
+  if (data.relations !== undefined && (!schema.relationTypes.length ||
+      data.relations.some(edge => !schema.relationTypes.includes(edge.type)))) {
+    fail('E_SCHEMA_VIOLATION', 'Declare each relation type in SCHEMA.md before writing relations.');
+  }
+}
+
+export function normalizeRelations(data: Pick<PageData, 'slug' | 'relations'>, aliases: Record<string, string>) {
+  return data.relations?.map(edge => {
+    const target = validate(slug, canonical(edge.target, aliases));
+    if (target === data.slug) fail('E_SCHEMA_VIOLATION', 'A relation cannot point to its own page.');
+    return { ...edge, target };
+  });
 }
 
 const generated = /^<!-- wiki:facts -->\r?\n[\s\S]*?^<!-- wiki:end-facts -->(?:\r?\n|$)/m;
@@ -132,6 +149,15 @@ export function renderPage(data: PageData, body: string, aliases: Record<string,
   const custom = customBody(body);
   return markArchivedLinks(`<!-- wiki:facts -->\n# ${markdownLabel(data.title)}\n\n${facts.join('\n')}\n<!-- wiki:end-facts -->\n` +
     (custom ? `\n${custom}\n` : ''), aliases, archived);
+}
+
+export function checkedContent(page: Page, redact: (value: string) => void) {
+  for (const { note } of page.data.relations ?? []) if (note !== undefined) redact(note);
+  const content = serialize(page.data, page.body);
+  redact(content);
+  const count = lines(content).length;
+  if (count > PAGE_LIMIT) fail('E_PAGE_BLOAT', 'Split the facts into related pages before adding more.', { lines: count });
+  return content;
 }
 
 export function newPage(options: {
@@ -214,8 +240,10 @@ export function newPage(options: {
     status: openConflicts ? 'conflict' : requestedStatus,
     sources: [...sources.values()].sort((a, b) => byPath(a.path, b.path) || byPath(a.sha256, b.sha256)),
     entries,
+    relations: input.relations ?? old?.data.relations,
   });
   checkWhitelists(data, schema);
+  if (data.relations !== undefined) data.relations = normalizeRelations(data, aliases);
   if ((!old || old.data.status === 'proposed') && data.status !== 'proposed' && data.entries.length < schema.minEntries) {
     fail('E_SCHEMA_VIOLATION', 'The page does not meet the SCHEMA.md minimum fact count.');
   }
@@ -225,9 +253,7 @@ export function newPage(options: {
     if (!alreadyLinked.has(link)) body += `\n- [[${link}]]\n`;
   }
   body = renderPage(data, body, aliases, archived);
-  const content = serialize(data, body);
-  redact(content);
-  const count = lines(content).length;
-  if (count > PAGE_LIMIT) fail('E_PAGE_BLOAT', 'Split the facts into related pages before adding more.', { lines: count });
-  return { data, body, path: pagePath(data, schema) };
+  const page = { data, body, path: pagePath(data, schema) };
+  checkedContent(page, redact);
+  return page;
 }

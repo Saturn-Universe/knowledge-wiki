@@ -2,14 +2,17 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { checkpointInput, dreamCheckpoint, dreamStatus } from './dream.js';
 import {
   createRedactor, customBody, hasOpenConflicts, markArchivedLinks, newPage, parseSourcedEntry, parseUpsert,
   sourcedEntryToolInput, stageToolInput, trace, upsertToolInput,
 } from './gates.js';
 import type { UpsertInput } from './gates.js';
 import { commitWiki, initializeGit, planGitIgnore } from './git.js';
+import { graphContext } from './graph.js';
 import { prepareBatches } from './intake.js';
 import { lint } from './lint.js';
+import { auditReason, mergeInput, planMerge, planRepair, reason, repairInput } from './maintenance.js';
 import { replaceIndex, SearchIndex } from './search.js';
 import {
   canonical, frontmatter, json, logRows, markdownLabel, parseSchema, parseStaging, planIndex, planLog,
@@ -37,8 +40,8 @@ const searchInput = z.strictObject({
 });
 const readInput = z.strictObject({ slug });
 const traceInput = z.strictObject({ source_ref: z.string().min(1).max(1024) });
-const archiveInput = readInput.extend({ expected_rev: z.number().int().positive().optional() });
-const note = z.string().trim().min(1);
+const archiveInput = readInput.extend({ expected_rev: z.number().int().positive().optional(), reason: reason.optional() });
+const note = reason;
 const promoteInput = readInput.extend({
   expected_base_rev: z.number().int().nonnegative(), verification_note: note.optional(),
 });
@@ -53,7 +56,7 @@ export const toolSpecs = {
   wiki_init: { schema: initInput, effects: 'idempotent_write', description: 'Initialize a Knowledge Wiki and its source intake directories.' },
   wiki_orient: { schema: emptyInput, effects: 'read', description: 'Read the Wiki schema, index or topic map, and the last 20 log entries.' },
   wiki_prepare_batches: { schema: prepareInput, effects: 'idempotent_write', description: 'Update the raw intake manifest and plan batches with exclusive entity ownership. Dispatch parallel:false batches individually after the parallel phase.' },
-  wiki_upsert_page: { schema: upsertToolInput, effects: 'non_idempotent_write', description: 'Create or append sourced facts. Supply expected_rev to update. Use supersede_entry_id or conflict_with to retain prior facts.' },
+  wiki_upsert_page: { schema: upsertToolInput, effects: 'non_idempotent_write', description: 'Create or append sourced facts. Use supersede_entry_id or conflict_with to retain prior facts. Supply expected_rev to update; use entries: [] when changing only typed relations.' },
   wiki_search: { schema: searchInput, effects: 'read', description: 'Find published pages by BM25 and aliases. Use include_raw to search original sources if no published page matches.' },
   wiki_read: { schema: readInput, effects: 'read', description: 'Read a published page by canonical slug or alias and report its freshness.' },
   wiki_trace: { schema: traceInput, effects: 'read', description: 'Read a raw source or cite its original lines using raw/path#Lstart-Lend.' },
@@ -66,6 +69,10 @@ export const toolSpecs = {
   wiki_reject_staging: { schema: rejectInput, effects: 'non_idempotent_write', description: 'Reject and remove a proposal with an audit reason.' },
   wiki_resolve_conflict: { schema: resolveInput, effects: 'non_idempotent_write', description: 'Close the losing fact from a dated conflict while preserving history and optionally adding a sourced resolution fact.' },
   wiki_commit: { schema: commitInput, effects: 'idempotent_write', description: 'Commit published knowledge to the independent Wiki repository. Use init_repo to create it.' },
+  wiki_dream_status: { schema: emptyInput, effects: 'read', description: 'Check both offline maintenance gates and summarize current Wiki health.' },
+  wiki_repair_links: { schema: repairInput, effects: 'non_idempotent_write', description: 'Repair a published page’s links and optionally register aliases using its current revision.' },
+  wiki_merge_pages: { schema: mergeInput, effects: 'non_idempotent_write', description: 'Merge two published pages after checking both revisions; redirect links and aliases and archive the source page.' },
+  wiki_dream_checkpoint: { schema: checkpointInput, effects: 'idempotent_write', description: 'Audit completed offline maintenance and reset the time and activity baselines.' },
 } as const;
 export type ToolName = keyof typeof toolSpecs;
 
@@ -147,12 +154,17 @@ export class Wiki {
         }
         case 'wiki_search': return this.search(validate(searchInput, input), now);
         case 'wiki_read': {
-          const page = this.getPage(validate(readInput, input).slug);
+          const aliases = store.aliases();
+          const key = canonical(validate(readInput, input).slug, aliases);
+          const pages = store.pages();
+          const page = pages.find(item => item.data.slug === key) ??
+            fail('E_NOT_FOUND', 'Published Wiki page not found.', { slug: key });
           const threshold = this.config.freshnessWarnDays ?? store.schema().freshnessWarnDays;
           const days = Math.floor(ageDays(page.data.updated, now));
           const freshness_warning = ageDays(page.data.updated, now) > threshold
             ? `Page updated ${days} days ago. Verify against current raw sources.` : null;
-          return { freshness_warning, path: page.path, frontmatter: page.data, markdown: page.body };
+          return { freshness_warning, path: page.path, frontmatter: page.data, markdown: page.body,
+            ...graphContext(page, pages, aliases) };
         }
         case 'wiki_trace': return trace(store, validate(traceInput, input).source_ref);
         case 'wiki_lint': {
@@ -160,6 +172,20 @@ export class Wiki {
           return lint(store, now, this.config.freshnessWarnDays);
         }
         case 'wiki_archive': return this.archive(validate(archiveInput, input), now);
+        case 'wiki_dream_status':
+          validate(emptyInput, input);
+          return dreamStatus(store, this.config, now);
+        case 'wiki_dream_checkpoint': return dreamCheckpoint(store, validate(checkpointInput, input), now, this.redact);
+        case 'wiki_repair_links':
+        case 'wiki_merge_pages': {
+          const options = { store, now, redact: this.redact };
+          const plan = name === 'wiki_repair_links' ? planRepair(validate(repairInput, input), options)
+            : planMerge(validate(mergeInput, input), options);
+          return store.commit(plan.changes, () => {
+            if (plan.changes.size) this.rebuildDerived(plan.pages);
+            return plan.result;
+          });
+        }
         case 'wiki_rebuild_index': {
           validate(emptyInput, input);
           const pages = store.pages();
@@ -254,13 +280,6 @@ export class Wiki {
     return { slug: page.data.slug, rev: page.data.rev, status: page.data.status, path: page.path };
   }
 
-  private getPage(value: string) {
-    const store = this.store;
-    const key = canonical(value, store.aliases());
-    return store.pages().find(page => page.data.slug === key) ??
-      fail('E_NOT_FOUND', 'Published Wiki page not found.', { slug: key });
-  }
-
   private publishedTarget(value: string) {
     const aliases = this.store.aliases();
     const key = canonical(value, aliases);
@@ -309,11 +328,13 @@ export class Wiki {
     return { staging: store.staging().map(item => {
       const { data } = item;
       const base_rev = 'base_rev' in data ? data.base_rev : 0;
-      const current_rev = revisions.get(canonical(data.slug, aliases)) ?? 0;
+      const key = canonical(data.slug, aliases);
+      const current_rev = revisions.get(key) ?? 0;
       return {
         slug: data.slug, path: item.path, title: data.title, type: data.type, tags: data.tags,
-        base_rev, current_rev, stale: base_rev !== current_rev, entries: data.entries,
+        base_rev, current_rev, stale: base_rev !== current_rev || key !== data.slug, entries: data.entries,
         links: 'links' in data ? data.links : ('body' in item ? wikiLinks(customBody(item.body), aliases) : []),
+        ...(data.relations === undefined ? {} : { relations: data.relations }),
         raw_paths: [...new Set(data.sources.map(source => source.path))],
         has_conflict: 'has_conflict' in data ? data.has_conflict : hasOpenConflicts(data.entries),
       };
@@ -339,10 +360,10 @@ export class Wiki {
       if (source_sha256) digests.set(entry.id, source_sha256);
       return entry;
     });
-    const { title, type, tags, trust_tier, confidence, sources } = data;
+    const { title, type, tags, trust_tier, confidence, sources, relations } = data;
     const links = 'links' in data ? data.links : ('body' in staged ? wikiLinks(customBody(staged.body), aliases) : []);
     const page = this.reviewedPage({
-      slug: key, expected_rev: actual, title, type, tags, trust_tier, confidence, sources, entries, links,
+      slug: key, expected_rev: actual, title, type, tags, trust_tier, confidence, sources, entries, links, relations,
     }, old, aliases, now, digests);
     if (input.verification_note) this.redact(input.verification_note);
     const detail = input.verification_note ? ` verification_note=${JSON.stringify(input.verification_note)}` : '';
@@ -446,6 +467,7 @@ export class Wiki {
     if (input.expected_rev !== undefined && input.expected_rev !== page.data.rev) {
       fail('E_REV_CONFLICT', 'The page revision changed.', { actual_rev: page.data.rev });
     }
+    const detail = auditReason(input.reason, this.redact);
     const destination = `_archive/${key}.md`;
     if (store.read(destination) !== undefined) fail('E_ARCHIVED', 'Archive destination already exists.');
     const changes: Changes = new Map([[destination, store.read(page.path)!], [page.path, null]]);
@@ -461,7 +483,7 @@ export class Wiki {
       return updated;
     });
     planIndex(store, changes, remaining);
-    planLog(store, changes, now, `archive ${key} rev=${page.data.rev}`);
+    planLog(store, changes, now, `archive ${key} rev=${page.data.rev}${detail}`);
     this.withIndex(index => {
       this.openAliases(index);
       store.commit(changes, () => index.updatePages([page], modified, aliases, store.recalls()));

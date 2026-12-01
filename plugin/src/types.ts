@@ -26,6 +26,11 @@ export const fact = z.strictObject({
   source_sha256: sha.optional(),
 });
 export const entryInput = fact.omit({ source_sha256: true }).extend({ supersede_entry_id: factId.optional() });
+export const relation = z.strictObject({
+  type: slug,
+  target: slug,
+  note: oneLine.max(160).optional(),
+});
 export const pageData = z.strictObject({
   slug,
   title: oneLine.max(180),
@@ -39,6 +44,7 @@ export const pageData = z.strictObject({
   status,
   sources: z.array(source).min(1),
   entries: z.array(fact).min(1),
+  relations: z.array(relation).optional(),
 });
 export const stagingData = pageData.omit({ rev: true }).extend({
   status: z.literal('proposed'),
@@ -53,10 +59,13 @@ export const schemaData = z.object({
   typeDirectories: z.partialRecord(slug, z.enum(directories)).default({}),
   freshnessWarnDays: z.number().int().positive().default(30),
   minEntries: z.number().int().positive().default(1),
+  relationTypes: z.array(slug).default([]),
 });
 export const configData = z.strictObject({
   wikiRoot: z.string().min(1).optional(),
   freshnessWarnDays: z.number().int().positive().optional(),
+  dreamMinHours: z.number().nonnegative().default(24),
+  dreamMinActivity: z.number().int().nonnegative().default(5),
   redactPatterns: z.array(z.string()).default([]),
   redactAllowlist: z.array(z.string()).default([]),
 });
@@ -71,6 +80,7 @@ export const manifestData = z.strictObject({
 export type WikiConfig = z.infer<typeof configData>;
 export type Schema = z.infer<typeof schemaData>;
 export type PageData = z.infer<typeof pageData>;
+export type Relation = z.infer<typeof relation>;
 export type EntryInput = z.infer<typeof entryInput>;
 export type PageStatus = z.infer<typeof status>;
 export type Source = z.infer<typeof source>;

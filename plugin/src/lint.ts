@@ -1,7 +1,8 @@
 import path from 'node:path';
-import { checkWhitelists, proven } from './gates.js';
+import { checkWhitelists, normalizeRelations, proven } from './gates.js';
+import { pageEdges } from './graph.js';
 import { uncommittedChanges } from './git.js';
-import { byPath, canonical, INDEX_LIMIT, PAGE_LIMIT, parsePage, parseStaging, wikiLinks } from './store.js';
+import { byPath, canonical, INDEX_LIMIT, PAGE_LIMIT, parsePage, parseStaging } from './store.js';
 import type { Store } from './store.js';
 import { ageDays, lines, WikiError } from './types.js';
 import type { Issue, Page, RawFile } from './types.js';
@@ -65,6 +66,7 @@ export function lint(store: Store, now: Date, warnDays?: number) {
     }
     try {
       checkWhitelists(page.data, schema);
+      normalizeRelations(page.data, aliases);
       if (bySlug.has(page.data.slug) || canonical(page.data.slug, aliases) !== page.data.slug ||
           page.data.status === 'proposed' || new Set(page.data.entries.map(entry => entry.id)).size !== page.data.entries.length) {
         throw new WikiError('E_SCHEMA_VIOLATION', 'Page slug, published status, or fact IDs are invalid.');
@@ -81,10 +83,11 @@ export function lint(store: Store, now: Date, warnDays?: number) {
       const { data } = parseStaging(filename, store.read(filename)!);
       const base = 'base_rev' in data ? data.base_rev : 0;
       const current = bySlug.get(canonical(data.slug, aliases))?.data.rev ?? 0;
-      const changed = base !== current;
+      const changed = base !== current || canonical(data.slug, aliases) !== data.slug;
       if (changed || ageDays(data.updated, now) > (warnDays ?? schema.freshnessWarnDays)) {
         report({ code: 'stale-staging', severity: 'warning', path: filename,
-          detail: changed ? `Proposal base revision ${base} differs from published revision ${current}.`
+          detail: canonical(data.slug, aliases) !== data.slug ? 'The proposed slug has become an alias.'
+            : changed ? `Proposal base revision ${base} differs from published revision ${current}.`
             : 'The proposal has been awaiting review beyond the freshness window.' });
       }
     } catch (error) {
@@ -98,9 +101,16 @@ export function lint(store: Store, now: Date, warnDays?: number) {
 
   const incoming = new Set<string>();
   for (const page of pages) {
-    for (const target of new Set(wikiLinks(page.body, aliases))) {
+    const edges = pageEdges(page, aliases);
+    for (const target of edges.links) {
       if (!bySlug.has(target)) {
         report({ code: 'broken-link', severity: 'error', path: page.path, detail: `Missing wiki target: ${target}` });
+      } else if (target !== page.data.slug) incoming.add(target);
+    }
+    for (const target of new Set(edges.relations.map(edge => edge.target))) {
+      const related = bySlug.get(target);
+      if (!related || related.data.status === 'proposed') {
+        report({ code: 'broken-relation', severity: 'error', path: page.path, detail: `Missing published relation target: ${target}` });
       } else if (target !== page.data.slug) incoming.add(target);
     }
   }
@@ -117,16 +127,42 @@ export function lint(store: Store, now: Date, warnDays?: number) {
     }
     return raw.get(filename);
   };
-  const drifted = new Set<string>();
+  const sourceKey = (item: { path: string; sha256: string }) => `${item.path}#${item.sha256}`;
+  const cites = (entry: Page['data']['entries'][number], item: { path: string; sha256: string }) =>
+    entry.source_ref.split('#')[0] === item.path && (!entry.source_sha256 || entry.source_sha256 === item.sha256);
+  const sourceUsage = new Map<string, 'active' | 'historical'>();
+  const today = now.toISOString().slice(0, 10);
+  for (const { data } of pages) {
+    for (const item of data.sources) {
+      const facts = data.entries.filter(entry => cites(entry, item));
+      const key = sourceKey(item);
+      if (!facts.length || facts.some(entry => !entry.valid_to || entry.valid_to > today)) sourceUsage.set(key, 'active');
+      else if (!sourceUsage.has(key)) sourceUsage.set(key, 'historical');
+    }
+  }
+  const manifest = store.manifest();
+  const unknownDrift = new Set(manifest.files.filter(item => !sourceUsage.has(sourceKey(item)) &&
+    load(item.path)?.sha256 !== item.sha256).map(sourceKey));
+  if (unknownDrift.size) {
+    for (const filename of store.pageFiles('_archive')) {
+      try {
+        for (const item of parsePage(filename, store.read(filename)!).data.sources) {
+          const key = sourceKey(item);
+          if (unknownDrift.delete(key)) sourceUsage.set(key, 'historical');
+        }
+      } catch (error) { if (!(error instanceof WikiError)) throw error; }
+      if (!unknownDrift.size) break;
+    }
+  }
+  const drifted = new Map<string, 'error' | 'warning'>();
   const checkSource = (item: { path: string; sha256: string }) => {
     const drift = load(item.path)?.sha256 !== item.sha256;
-    if (drift && !drifted.has(item.path)) {
-      report({ code: 'raw-sha-drift', severity: 'error', path: item.path, detail: 'Raw bytes differ from a recorded digest or the file is missing.' });
-      drifted.add(item.path);
+    if (drift && drifted.get(item.path) !== 'error') {
+      drifted.set(item.path, sourceUsage.get(sourceKey(item)) === 'historical' ? 'warning' : 'error');
     }
     return drift;
   };
-  for (const item of store.manifest().files) checkSource(item);
+  for (const item of manifest.files) checkSource(item);
 
   for (const page of pages) {
     const { data, path: filename } = page;
@@ -138,8 +174,7 @@ export function lint(store: Store, now: Date, warnDays?: number) {
     const sourceDrift = data.sources.map(checkSource);
     for (const entry of data.entries) {
       const sourcePath = entry.source_ref.split('#')[0];
-      const cited = data.sources.filter(item => item.path === sourcePath &&
-        (!entry.source_sha256 || item.sha256 === entry.source_sha256));
+      const cited = data.sources.filter(item => cites(entry, item));
       if (!cited.length || !entry.evidence_quote.trim()) {
         issue('missing-provenance', 'error', `Fact ${entry.id} has incomplete provenance.`);
       } else if (cited.some(item => item.sha256 === load(sourcePath)?.sha256)) {
@@ -154,6 +189,11 @@ export function lint(store: Store, now: Date, warnDays?: number) {
         !Object.hasOwn(recalls, data.slug) && sourceDrift.every(Boolean)) {
       issue('stale-unrecalled', 'warning', 'The page is old, has no recalls and all recorded sources are invalid.');
     }
+  }
+  for (const [filename, severity] of drifted) {
+    report({ code: 'raw-sha-drift', severity, path: filename, detail: severity === 'warning'
+      ? 'Raw bytes differ from a historical digest or the historical file is missing.'
+      : 'Raw bytes differ from a recorded digest or the file is missing.' });
   }
   const severityOrder = { error: 0, warning: 1, info: 2 };
   issues.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity] ||

@@ -15,6 +15,7 @@ export const INDEX_LIMIT = 150;
 export const PAGE_LIMIT = 200;
 const journal = '.wiki-transaction.json';
 const recallPath = '_meta/recalls.md';
+export const dreamStatePath = '_meta/dream-state.json';
 const indexHeading = '# Wiki index';
 const logHeading = '# Wiki operation log';
 export const topicMap = '_meta/topic-map.md';
@@ -58,6 +59,7 @@ export function parseSchema(text: string) {
   const data = validate(schemaData, frontmatter(text).data);
   if (new Set(data.entityTypes).size !== data.entityTypes.length ||
       new Set(data.tagTaxonomy).size !== data.tagTaxonomy.length ||
+      new Set(data.relationTypes).size !== data.relationTypes.length ||
       Object.keys(data.typeDirectories).some(type => !data.entityTypes.includes(type))) {
     fail('E_SCHEMA_VIOLATION', 'Schema whitelist values must be unique and directory mappings must use known types.');
   }
@@ -194,7 +196,8 @@ export class Store {
   }
 
   private checkChange(file: string) {
-    if (!/^(?:SCHEMA\.md|index\.md|aliases\.json|log(?:-\d{4})?\.md|\.gitignore|raw\/manifest\.json|(?:wiki|staging|_archive|_meta)\/.+\.md)$/.test(file)) {
+    if (file !== dreamStatePath &&
+        !/^(?:SCHEMA\.md|index\.md|aliases\.json|log(?:-\d{4})?\.md|\.gitignore|raw\/manifest\.json|(?:wiki|staging|_archive|_meta)\/.+\.md)$/.test(file)) {
       fail('E_PATH_INVALID', 'The transaction targets a file outside Wiki storage.');
     }
     this.resolve(file);
@@ -262,6 +265,16 @@ export class Store {
     return this.list('raw').filter(file => file.toLowerCase() !== 'raw/manifest.json');
   }
 
+  rawDigests() {
+    return Object.fromEntries(this.rawPaths().map(file => [file, digest(readFileSync(this.resolve(file)))]));
+  }
+
+  logArchives() {
+    return readdirSync(this.root, { withFileTypes: true })
+      .filter(file => file.isFile() && /^log-\d{4}\.md$/.test(file.name))
+      .map(file => file.name).sort(byPath);
+  }
+
   recalls(): Recalls {
     const text = this.read(recallPath);
     if (!text) return {};
@@ -288,8 +301,10 @@ export function canonical(value: string, aliases: Record<string, string>) {
   return result;
 }
 
+export const activeWikiLink = /\[\[([a-z0-9-]+)(?:\|([^\]\r\n]+))?\]\](?![ \t]*\(archived\))/gi;
+
 export function wikiLinks(text: string, aliases: Record<string, string>) {
-  return [...text.matchAll(/\[\[([a-z0-9-]+)(?:\|[^\]\r\n]+)?\]\](?![ \t]*\(archived\))/gi)]
+  return [...text.matchAll(activeWikiLink)]
     .map(match => canonical(match[1], aliases));
 }
 

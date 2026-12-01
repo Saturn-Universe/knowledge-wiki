@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { renameSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { pageEdges } from './graph.js';
 import { inspectRaw, rawTitle } from './intake.js';
-import { byPath, canonical, wikiLinks } from './store.js';
+import { byPath, canonical } from './store.js';
 import type { Store } from './store.js';
 import type { Page, PageStatus, RawFile, Recall, Recalls } from './types.js';
 
@@ -92,6 +93,11 @@ export class SearchIndex {
           from_slug TEXT NOT NULL, to_slug TEXT NOT NULL, PRIMARY KEY(from_slug, to_slug)
         );
         CREATE INDEX IF NOT EXISTS incoming_links ON links(to_slug);
+        CREATE TABLE IF NOT EXISTS relations (
+          from_slug TEXT NOT NULL, ordinal INTEGER NOT NULL, type TEXT NOT NULL,
+          to_slug TEXT NOT NULL, note TEXT, PRIMARY KEY(from_slug, ordinal)
+        );
+        CREATE INDEX IF NOT EXISTS incoming_relations ON relations(to_slug);
         CREATE TABLE IF NOT EXISTS index_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       `);
       if (forceFallback) {
@@ -129,7 +135,7 @@ export class SearchIndex {
 
   ready(aliases: Record<string, string>) {
     const previous = this.db.prepare('SELECT value FROM index_state WHERE key = ?').get('format')?.value;
-    return previous === JSON.stringify([2, this.engine, aliases]);
+    return previous === JSON.stringify([3, this.engine, aliases]);
   }
 
   private remove(path: string, kind: Kind) {
@@ -157,9 +163,17 @@ export class SearchIndex {
       type: data.type, tags: JSON.stringify(data.tags), status: data.status,
       last_recalled_at: recall?.last_recalled_at ?? null, recall_count: recall?.recall_count ?? 0,
     });
-    this.db.prepare('DELETE FROM links WHERE from_slug = ?').run(data.slug);
-    const insert = this.db.prepare('INSERT INTO links VALUES (?, ?)');
-    for (const link of new Set(wikiLinks(body, aliases))) insert.run(data.slug, link);
+    this.removeEdges(data.slug);
+    const { links, relations } = pageEdges(page, aliases);
+    const insertLink = this.db.prepare('INSERT INTO links VALUES (?, ?)');
+    for (const link of links) insertLink.run(data.slug, link);
+    const insertRelation = this.db.prepare('INSERT INTO relations VALUES (?, ?, ?, ?, ?)');
+    relations.forEach((edge, ordinal) => insertRelation.run(data.slug, ordinal, edge.type, edge.target, edge.note ?? null));
+  }
+
+  private removeEdges(slug: string) {
+    this.db.prepare('DELETE FROM links WHERE from_slug = ?').run(slug);
+    this.db.prepare('DELETE FROM relations WHERE from_slug = ?').run(slug);
   }
 
   private putRaw(file: RawFile) {
@@ -171,7 +185,7 @@ export class SearchIndex {
 
   rebuild(store: Store, pages: Page[], aliases: Record<string, string>, recalls: Recalls) {
     return this.transaction(() => {
-      this.db.exec('DELETE FROM links; DELETE FROM documents');
+      this.db.exec('DELETE FROM links; DELETE FROM relations; DELETE FROM documents');
       if (this.engine === 'fts5-bm25') this.db.exec('DELETE FROM wiki_fts; DELETE FROM raw_fts');
       for (const page of pages) this.putPage(page, aliases, Object.hasOwn(recalls, page.data.slug) ? recalls[page.data.slug] : undefined);
       let rawCount = 0;
@@ -179,7 +193,7 @@ export class SearchIndex {
         const { file, skip } = inspectRaw(store, filename);
         if (file && !skip) { this.putRaw(file); rawCount++; }
       }
-      this.db.prepare('INSERT OR REPLACE INTO index_state VALUES (?, ?)').run('format', JSON.stringify([2, this.engine, aliases]));
+      this.db.prepare('INSERT OR REPLACE INTO index_state VALUES (?, ?)').run('format', JSON.stringify([3, this.engine, aliases]));
       return { wiki_pages: pages.length, raw_files: rawCount, engine: this.engine };
     });
   }
@@ -188,7 +202,7 @@ export class SearchIndex {
     this.transaction(() => {
       for (const page of removed) {
         this.remove(page.path, 'wiki');
-        this.db.prepare('DELETE FROM links WHERE from_slug = ?').run(page.data.slug);
+        this.removeEdges(page.data.slug);
       }
       for (const page of pages) this.putPage(page, aliases, Object.hasOwn(recalls, page.data.slug) ? recalls[page.data.slug] : undefined);
     });

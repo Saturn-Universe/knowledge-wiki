@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { byPath } from './store.js';
+import { byPath, dreamStatePath } from './store.js';
 import type { Store } from './store.js';
 import { fail } from './types.js';
 import type { Changes } from './types.js';
@@ -10,6 +10,7 @@ import type { Changes } from './types.js';
 const ignoreRules = [
   '.wiki-index.sqlite', '.wiki-index.sqlite*', '_meta/recalls.md', '.wiki-transaction.json',
   '.wiki-*.tmp', '.wiki-*.tmp*', '.wiki-lock/', 'staging/',
+  dreamStatePath,
 ];
 
 export function planGitIgnore(store: Store, changes: Changes) {
