@@ -18,8 +18,11 @@ const logger = { info() {}, error() {} };
 const observationContext = { signal: new AbortController().signal };
 const reads = ['wiki_lint', 'wiki_orient', 'wiki_read', 'wiki_search', 'wiki_trace'];
 const reviewWrites = ['wiki_promote_staging', 'wiki_reject_staging', 'wiki_resolve_conflict'];
+const dreamReads = ['wiki_dream_status', 'wiki_list_staging', ...reads];
+const dreamNewWrites = ['wiki_dream_checkpoint', 'wiki_merge_pages', 'wiki_repair_links'];
+const dreamWrites = [...dreamNewWrites, 'wiki_archive', 'wiki_commit', 'wiki_rebuild_index', 'wiki_resolve_conflict', 'wiki_upsert_page'];
 const writes = ['wiki_archive', 'wiki_commit', 'wiki_init', 'wiki_prepare_batches', 'wiki_rebuild_index',
-  'wiki_stage_entry', 'wiki_upsert_page', ...reviewWrites];
+  'wiki_stage_entry', 'wiki_upsert_page', ...reviewWrites, ...dreamNewWrites];
 const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 
 try {
@@ -39,6 +42,7 @@ try {
   const build = resolveActiveMode(configuration.catalog, 'wiki-build@1');
   const verify = resolveActiveMode(configuration.catalog, 'wiki-verify@1');
   const query = resolveActiveMode(configuration.catalog, 'wiki-query@1');
+  const dream = resolveActiveMode(configuration.catalog, 'wiki-dream@1');
   const { loadModePlugins } = await load(`${host}/cordis/plugin-loader.js`);
   const { adaptSaturnPlugin } = await load(`${host}/cordis/plugin-sdk-adapter.js`);
 
@@ -58,10 +62,15 @@ try {
   }
 
   if (check === 'schema') {
-    assert.deepEqual(Object.keys(parsed.modes), ['wiki-build@1', 'wiki-verify@1', 'wiki-query@1']);
+    assert.deepEqual(Object.keys(parsed.modes), ['wiki-build@1', 'wiki-verify@1', 'wiki-query@1', 'wiki-dream@1']);
     for (const ref of Object.keys(parsed.modes)) assert.equal(configuration.modePackageDirectories.get(ref), mode);
     assert.deepEqual(build.activeMode.reasoning, { mainEffort: 'low', workerEffort: 'medium' });
     assert.deepEqual(verify.activeMode.reasoning, { mainEffort: 'high', workerEffort: 'high' });
+    assert.deepEqual(dream.activeMode.reasoning, { mainEffort: 'high', workerEffort: 'high' });
+    for (const name of dreamNewWrites) assert.ok(query.activeMode.tools.deniedTools.includes(name));
+    for (const name of ['wiki_init', 'wiki_prepare_batches', 'wiki_stage_entry', 'write_file', 'edit_file', 'apply_patch', 'shell']) {
+      assert.ok(dream.activeMode.tools.deniedTools.includes(name));
+    }
     assert.ok(verify.activeMode.tools.roles.main.allowedTools.includes('team_notify_parent'));
     assert.deepEqual(build.activeMode.team, {
       asyncCoordinator: true, defaultConcurrency: 3, maxConcurrency: 4, maxActiveDepth1: 4,
@@ -73,7 +82,7 @@ try {
     const { createSkillRegistryService } = await load(`${host}/skills-runtime.js`);
     const resolveWorkerModeRef = selector => resolveModeSelector(selector, build.availableModes)?.ref;
     const workers = new Map();
-    for (const selected of [build, verify, query]) {
+    for (const selected of [build, verify, query, dream]) {
       const layers = resolveModeToolLayers(selected.activeMode);
       let service;
       createToolsCorePlugin({
@@ -122,6 +131,7 @@ try {
         assert.deepEqual(selected.pluginToolGrants.pluginTools['knowledge-wiki'].allowedTools.toSorted(), reads);
         assert.deepEqual(names(main), reads);
         assert.deepEqual(names(worker), reads);
+        for (const definition of [...main.definitions, ...worker.definitions]) assert.equal(definition.effects, 'read');
       } else if (selected === build) {
         assert.deepEqual(names(main), ['spawn_team', 'team_steer_member', 'team_stop_member', 'wiki_commit',
           'wiki_lint', 'wiki_list_staging', 'wiki_orient', 'wiki_prepare_batches']);
@@ -134,10 +144,18 @@ try {
         }, observationContext);
         assert.equal(result.outcome.status, 'success', JSON.stringify(result.outcome));
         assert.equal(result.outcome.data.team.members[0].modeRef, verify.activeMode.ref);
-      } else {
+      } else if (selected === verify) {
         const tools = ['skill', ...reads, 'wiki_list_staging', 'wiki_rebuild_index', ...reviewWrites];
         assert.deepEqual(names(main), tools.toSorted());
         assert.deepEqual(names(worker), [...tools, 'team_notify_parent'].toSorted());
+      } else {
+        assert.equal(layers.workspaceTools, false);
+        assert.equal(layers.processManager, false);
+        const tools = ['skill', ...dreamReads, ...dreamWrites];
+        assert.deepEqual(names(main), [...tools, 'spawn_team', 'team_steer_member', 'team_stop_member'].toSorted());
+        assert.deepEqual(names(worker), [...tools, 'team_notify_parent'].toSorted());
+        assert.deepEqual(selected.pluginToolGrants.pluginTools['knowledge-wiki'].allowedTools.toSorted(),
+          [...dreamReads, ...dreamWrites].toSorted());
       }
     }
     const extract = workers.get(build.activeMode.ref);
@@ -155,6 +173,10 @@ try {
     assert.equal((await review('wiki_trace', { source_ref: proposal.entries[0].source_ref })).text, statement);
     await review('wiki_promote_staging', { slug: proposal.slug, expected_base_rev: proposal.base_rev });
     assert.equal((await read('wiki_read', { slug: 'nginx' })).frontmatter.status, 'verified');
+    const maintain = workers.get(dream.activeMode.ref);
+    assert.equal((await maintain('wiki_dream_status', {})).due, true);
+    await maintain('wiki_dream_checkpoint', { summary: 'Reviewed the published proxy settings.' });
+    assert.equal((await maintain('wiki_dream_status', {})).due, false);
   } else if (check === 'registrar') {
     const { Registry } = await load('packages/tools/dist/index.js');
     const registry = new Registry();
@@ -163,10 +185,13 @@ try {
     });
     assert.equal(descriptor.kind, 'saturn-registrar');
     assert.equal(descriptor.apiVersion, 1);
+    assert.equal(descriptor.version, '0.2.0');
     const all = await registry.snapshot({ toolSetVersion: '1' });
-    assert.deepEqual(all.definitions.map(item => item.name).sort(), [...reads, 'wiki_list_staging', ...writes].toSorted());
+    assert.deepEqual(all.definitions.map(item => item.name).sort(), [...dreamReads, ...writes].toSorted());
     assert.equal(all.definitions.find(item => item.name === 'wiki_commit').effects, 'idempotent_write');
-    for (const name of ['wiki_stage_entry', ...reviewWrites]) {
+    assert.equal(all.definitions.find(item => item.name === 'wiki_dream_checkpoint').effects, 'idempotent_write');
+    assert.equal(all.definitions.find(item => item.name === 'wiki_dream_status').effects, 'read');
+    for (const name of ['wiki_stage_entry', 'wiki_merge_pages', 'wiki_repair_links', ...reviewWrites]) {
       assert.equal(all.definitions.find(item => item.name === name).effects, 'non_idempotent_write');
     }
     const provider = providers.resolve('knowledge-wiki-index', '1');
