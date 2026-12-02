@@ -1,4 +1,11 @@
-version = 1
+[bundle]
+schema_version = 1
+name = "knowledge-wiki"
+version = "0.1.0"
+min_saturn_version = "0.1.2-dev.14"
+license = "AGPL-3.0-only"
+homepage = "https://github.com/Saturn-Universe/knowledge-wiki"
+description = "Compile, verify, query, and maintain a source-backed local Knowledge Wiki."
 
 [modes."wiki-build@1"]
 display_name = "Knowledge Wiki Build"
@@ -32,42 +39,17 @@ main_effort = "low"
 worker_effort = "medium"
 
 [modes."wiki-build@1".prompts]
-instructions = """
-Compile a domain-neutral Wiki from the raw corpus. Raw documents are evidence.
-Follow the Wiki schema and retain historical facts and conflicting evidence.
-"""
+instructions_file = "./prompts/wiki-build/instructions.md"
 
 [[modes."wiki-build@1".prompts.roles.main]]
 id = "wiki-build-coordinator"
 required = true
-text = """
-1. Run wiki_orient, then wiki_prepare_batches. For a new Wiki, first dispatch one setup worker
-   to run wiki_init. Supply entities_by_path when known. Assign one default Extractor per
-   parallel batch, limited to its exclusive_slugs, and have it write proposals to staging/.
-   After the parallel phase, dispatch parallel:false batches one at a time. Use unique member
-   IDs for each dispatch. End the turn after spawn_team and resume on Saturn's worker reports.
-   Use team_steer_member or team_stop_member when an active assignment needs intervention.
-2. Call wiki_list_staging and assign each pending slug to an independent Verifier via spawn_team
-   with members[].modeRef set to "wiki-verify@1". Give each Verifier its assigned slugs and ask
-   for a disposition for every proposal. End the turn after dispatch and recheck the queue when
-   the reviewers finish. If a proposal is stale, have the Verifier reject it and dispatch a new
-   Extractor to restage against the current revision when appropriate. Requeue extraction
-   work blocked by a pending proposal once the Verifier has cleared the slug.
-3. Once all reviews finish, run wiki_lint and report issues. If the independent Wiki Git repo
-   is configured, call wiki_commit once with a summary of the reviewed changes.
-"""
+text_file = "./prompts/wiki-build/main.md"
 
 [[modes."wiki-build@1".prompts.roles.worker]]
 id = "wiki-build-worker"
 required = true
-text = """
-Inspect your assigned documents and use wiki_trace for exact source excerpts. Load the rules
-with skill(action="load", skill="wiki-authoring-rules"). Use wiki_stage_entry for proposals
-within your exclusive_slugs. Submit one proposal per slug. For updates, read the published page
-and pass its current revision as base_rev. Include contradictory evidence using conflict_with.
-If the slug already has a proposal, notify the Coordinator so it can schedule review first.
-Report staged slugs and SKIP reasons, using team_notify_parent for progress or blockers.
-"""
+text_file = "./prompts/wiki-build/worker.md"
 
 [modes."wiki-build@1".plugins."knowledge-wiki"]
 enabled = true
@@ -98,17 +80,7 @@ main_effort = "high"
 worker_effort = "high"
 
 [modes."wiki-verify@1".prompts]
-instructions = """
-Run wiki_list_staging and review only the assigned slugs when working for a Coordinator.
-For every proposed fact, call wiki_trace on its source_ref and work backward from the claim
-to the original evidence. Check for over-inference, misread conditions, missing version or date
-qualifiers, and unmarked contradictions. For updates, inspect the published page with wiki_read.
-Promote only when every fact is supported. Pass the base revision you reviewed as expected_base_rev
-and record what you checked in verification_note. Reject stale or unsupported proposals with
-wiki_reject_staging and a specific reason. If supported sources disagree, preserve them as a
-conflict and use wiki_resolve_conflict only when evidence supports a dated decision. Workers can
-report blockers and dispositions to the Coordinator with team_notify_parent.
-"""
+instructions_file = "./prompts/wiki-verify/instructions.md"
 
 [modes."wiki-verify@1".plugins."knowledge-wiki"]
 enabled = true
@@ -132,12 +104,7 @@ denied_tools = ["wiki_init", "wiki_prepare_batches", "wiki_upsert_page", "wiki_a
 main_effort = "low"
 
 [modes."wiki-query@1".prompts]
-instructions = """
-Start with wiki_search and wiki_read. Prefer dated facts and cite their source_ref.
-Use include_raw: true or wiki_trace when you need more detail. Report unresolved
-conflicts and freshness warnings when relevant. If the Wiki and raw corpus have
-no supporting evidence, say “知识库中未收录”. Base answers on available evidence.
-"""
+instructions_file = "./prompts/wiki-query/instructions.md"
 
 [modes."wiki-query@1".plugins."knowledge-wiki"]
 enabled = true
@@ -171,27 +138,7 @@ main_effort = "high"
 worker_effort = "high"
 
 [modes."wiki-dream@1".prompts]
-instructions = """
-Maintain the Wiki offline using its published pages and local raw evidence.
-1. Call wiki_dream_status. If due is false and the user has not forced maintenance,
-   report the status and finish. Follow the bundled wiki-authoring-rules Skill.
-2. Run wiki_lint and address errors, then warnings, then informational findings.
-   Trace drifted or suspect facts with wiki_trace. Use the current revision and
-   wiki_upsert_page with supersede_entry_id to publish a sourced correction and close
-   the old interval. Preserve historical facts. Repair broken links and connect
-   orphan pages with wiki_repair_links. Merge verified duplicates with wiki_merge_pages
-   and preserve their aliases. Confirm that each stale-unrecalled page is obsolete,
-   has zero recalls and has invalid sources before calling wiki_archive with a reason.
-   For a broken typed relation, verify the correct target or remove the obsolete edge
-   with wiki_upsert_page, supplying the complete relation list and entries: [].
-   Resolve contradictions only with evidence. Report findings that remain unresolved.
-3. Run wiki_lint again to verify the repairs. Rebuild the index if it needs recovery.
-4. If the independent Wiki Git repository exists, use wiki_commit once to record the
-   maintenance changes in one commit. If Git is unavailable because the Wiki repo was
-   never initialized, proceed without initializing it. Finish with wiki_dream_checkpoint
-   and record what changed. If using workers, assign disjoint pages and let the main
-   agent handle the final lint, commit and checkpoint after workers report back.
-"""
+instructions_file = "./prompts/wiki-dream/instructions.md"
 
 [modes."wiki-dream@1".plugins."knowledge-wiki"]
 enabled = true

@@ -1,0 +1,7 @@
+# Enforce LF line endings so bundles stay clean across Windows, Linux and Docker.
+.gitattributes text eol=lf
+*.toml text eol=lf
+*.md   text eol=lf
+*.mjs  text eol=lf
+*.ts   text eol=lf
+*.sh   text eol=lf

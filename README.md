@@ -1,21 +1,36 @@
-# Saturn Knowledge Wiki 0.2.0
+# Saturn Knowledge Wiki 0.1.0
 
-这是一个可独立安装的 Saturn Mode 包。`wiki-build@1` 组织 Extractor 暂存带证据的事实，再派 `wiki-verify@1` 独立审核发布。`wiki-query@1` 检索已发布页面并按需回查原文。`wiki-dream@1` 使用本地语料纠偏、修链、合并重复页和归档失效知识。目标版本为 Saturn `0.1.2-dev.9` 和 Plugin API v1。
+这是一个可独立安装的 Saturn Mode Bundle v1 包。`mode.toml` 顶部的 `[bundle]` 声明 `schema_version = 1`、版本 `0.1.0`，最低要求 Saturn `0.1.2-dev.14`。`wiki-build@1` 组织 Extractor 暂存带证据的事实，再派 `wiki-verify@1` 独立审核发布。`wiki-query@1` 检索已发布页面并按需回查原文。`wiki-dream@1` 使用本地语料纠偏、修链、合并重复页和归档失效知识。目标 Plugin API 为 v1。
 
 ## 安装
 
-在仓库根目录运行 `npm ci` 和 `npm run build`，生成自包含的 `plugin/index.mjs`。插件使用 Node.js 22.13 或更新版本的内置 SQLite。Saturn `0.1.2-dev.9` 宿主使用 Node.js 26。
+推荐使用 Saturn 的 Mode 命令。仓库已提交自包含的 `plugin/index.mjs`；只有修改源码后才需要在仓库根目录重新运行 `npm ci` 和 `npm run build`。校验并安装当前目录：
 
-PowerShell 安装命令如下。目录内有同名文件时会更新该 Mode 包。
+```bash
+saturn mode check .
+saturn mode install .
+```
+
+也可以直接从 GitHub 安装：
+
+```bash
+saturn mode install https://github.com/Saturn-Universe/knowledge-wiki
+```
+
+插件使用 Node.js 22.13 或更新版本的内置 SQLite。Saturn `0.1.2-dev.14` 宿主使用 Node.js 26。低于该版本的 Saturn 无法解析 `[bundle]` 和 `instructions_file` / `text_file`，请先升级。
+
+需要手工放置时，可用下面的命令。目录内有同名文件时会更新该 Mode 包。
+
+PowerShell 安装命令如下。
 
 ```powershell
-$mode = Join-Path ($env:SATURN_HOME ?? (Join-Path $HOME '.saturn')) 'modes/knowledge-wiki'; New-Item -ItemType Directory -Force (Join-Path $mode 'plugin') | Out-Null; Copy-Item .\package.json, .\mode.toml, .\templates, .\skills -Destination $mode -Recurse -Force; Copy-Item .\plugin\index.mjs -Destination (Join-Path $mode 'plugin') -Force
+$mode = Join-Path ($env:SATURN_HOME ?? (Join-Path $HOME '.saturn')) 'modes/knowledge-wiki'; New-Item -ItemType Directory -Force (Join-Path $mode 'plugin') | Out-Null; Copy-Item .\package.json, .\mode.toml, .\templates, .\skills, .\prompts -Destination $mode -Recurse -Force; Copy-Item .\plugin\index.mjs -Destination (Join-Path $mode 'plugin') -Force
 ```
 
 Bash 安装命令如下。
 
 ```bash
-mode="${SATURN_HOME:-$HOME/.saturn}/modes/knowledge-wiki"; mkdir -p "$mode/plugin" && cp -R package.json mode.toml templates skills "$mode/" && cp plugin/index.mjs "$mode/plugin/"
+mode="${SATURN_HOME:-$HOME/.saturn}/modes/knowledge-wiki"; mkdir -p "$mode/plugin" && cp -R package.json mode.toml templates skills prompts "$mode/" && cp plugin/index.mjs "$mode/plugin/"
 ```
 
 在目标工作区打开 Saturn，用 `/mode wiki-build@1` 入库、`/mode wiki-query@1` 查询、`/mode wiki-verify@1` 手动处理待审页，或用 `/mode wiki-dream@1` 开展离线维护。默认知识库路径是工作区下的 `.saturn-wiki`。把原始文档放进该目录的 `raw/`。首次运行时 Build 可以派一个 Worker 初始化，也可以在目标工作区调用已安装的 CLI。
@@ -170,4 +185,4 @@ npm run build
 npm test
 ```
 
-兼容用例使用已构建的 Saturn `0.1.2-dev.9` 验证四种 Mode 的 TOML 加载、八份角色工具快照、原生 `spawn_team` v3 的跨 Mode 选择、20 个工具的注册和 Skill 加载。八份快照还会通过真实 `openai-responses` 网关发送给本地 mock fetch，验证工具定义序列化前后一致。默认查找 Windows 的 `F:/Saturn` 或 WSL2 的 `/mnt/f/Saturn`。在 WSL2 可用 `SATURN_ROOT=/mnt/f/Saturn npm test` 显式指定宿主。未找到默认仓库时，只跳过这 5 项兼容用例。
+`tests/bundle.test.ts` 按 Mode Bundle v1 规则检查 `[bundle]` 元数据、四个 Mode 的 `instructions_file` / `text_file` 引用、提示词文件大小和版本一致性。兼容用例使用本机已构建的 Saturn `0.1.2-dev.9` 或更新版本验证四种 Mode 的加载、八份角色工具快照、原生 `spawn_team` v3 的跨 Mode 选择、20 个工具的注册和 Skill 加载。宿主低于 `0.1.2-dev.14` 时，测试脚本会把 `prompts/` 中的外置提示词展开后再交给宿主，以便继续校验同一份业务配置。八份快照还会通过真实 `openai-responses` 网关发送给本地 mock fetch，验证工具定义序列化前后一致。默认查找 Windows 的 `F:/Saturn` 或 WSL2 的 `/mnt/f/Saturn`。在 WSL2 可用 `SATURN_ROOT=/mnt/f/Saturn npm test` 显式指定宿主。未找到默认仓库时，只跳过这 5 项兼容用例。安装校验需要 Saturn `0.1.2-dev.14` 或更新版本：`saturn mode check .`。

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parse as parseToml } from 'smol-toml';
 
 const [root, check] = process.argv.slice(2);
 const source = fileURLToPath(new URL('..', import.meta.url));
@@ -24,6 +25,51 @@ const dreamWrites = [...dreamNewWrites, 'wiki_archive', 'wiki_commit', 'wiki_reb
 const writes = ['wiki_archive', 'wiki_commit', 'wiki_init', 'wiki_prepare_batches', 'wiki_rebuild_index',
   'wiki_stage_entry', 'wiki_upsert_page', ...reviewWrites, ...dreamNewWrites];
 const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+
+function versionParts(value) {
+  return value.split(/[.-]/).map(part => (/^\d+$/.test(part) ? Number(part) : part));
+}
+
+function atLeastVersion(actual, minimum) {
+  const left = versionParts(actual);
+  const right = versionParts(minimum);
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const a = left[index];
+    const b = right[index];
+    if (a === undefined) return false;
+    if (b === undefined) return true;
+    if (a === b) continue;
+    return typeof a === 'number' && typeof b === 'number' ? a > b : String(a).localeCompare(String(b)) > 0;
+  }
+  return true;
+}
+
+// Mode Bundle v1 keeps prompts in prompts/ and references them with instructions_file / text_file.
+// Hosts older than 0.1.2-dev.14 only read inline prompts, so the harness expands the files first.
+function readPromptFile(bundleRoot, reference) {
+  assert.ok(reference.endsWith('.md'), `Prompt reference must be Markdown: ${reference}`);
+  const parts = reference.split(/[\\/]/);
+  assert.ok(!parts.includes('..'), `Prompt reference must stay inside the bundle: ${reference}`);
+  const filename = path.resolve(bundleRoot, ...parts);
+  assert.ok(filename.startsWith(`${bundleRoot}${path.sep}`), `Prompt reference must stay inside the bundle: ${reference}`);
+  return readFileSync(filename, 'utf8');
+}
+
+function expandBundleManifest(filename) {
+  const bundleRoot = path.dirname(filename);
+  return readFileSync(filename, 'utf8')
+    .split(/\r?\n/)
+    .map(line => {
+      const match = /^(\s*)(instructions_file|text_file)\s*=\s*"([^"]+)"\s*$/.exec(line);
+      if (!match) return line;
+      const [, indent, field, reference] = match;
+      const text = readPromptFile(bundleRoot, reference);
+      assert.ok(!text.includes("'''"), `Prompt file must not contain a TOML literal delimiter: ${reference}`);
+      const key = field === 'instructions_file' ? 'instructions' : 'text';
+      return `${indent}${key} = '''\n${text}'''`;
+    })
+    .join('\n');
+}
 
 async function checkResponsesWire(snapshots) {
   const { canonicalJson, modelConfiguration } = await load('packages/core/dist/index.js');
@@ -107,18 +153,19 @@ async function checkResponsesWire(snapshots) {
 }
 
 try {
-  assert.equal(version, '0.1.2-dev.9', 'Set SATURN_ROOT to a built 0.1.2-dev.9 checkout.');
+  assert.ok(atLeastVersion(version, '0.1.2-dev.9'), `Set SATURN_ROOT to a built 0.1.2-dev.9 or newer checkout (found ${version}).`);
   mkdirSync(workspace);
   mkdirSync(path.join(mode, 'plugin'), { recursive: true });
-  for (const input of ['package.json', 'mode.toml', 'templates', 'skills', 'plugin/index.mjs']) {
+  for (const input of ['package.json', 'mode.toml', 'templates', 'skills', 'prompts', 'plugin/index.mjs']) {
     cpSync(path.join(source, input), path.join(mode, input), { recursive: true });
   }
+  writeFileSync(path.join(mode, 'mode.toml'), expandBundleManifest(path.join(source, 'mode.toml')));
   const { freezeContextExtensions } = await load(`${host}/context-extensions.js`);
   const { loadHostConfiguration } = await load(`${host}/host-configuration.js`);
   const { resolveActiveMode, resolveModeToolLayers } = await load(`${host}/modes.js`);
   const { resolveModeSelector } = await load('packages/core/dist/index.js');
-  const { parseProviderToml } = await load(`${host}/provider-catalog.js`);
-  const parsed = parseProviderToml(readFileSync(path.join(mode, 'mode.toml'), 'utf8'));
+  // Parse the manifest directly: parseProviderToml rejects the v1 [bundle] table on older hosts.
+  const parsed = parseToml(readFileSync(path.join(mode, 'mode.toml'), 'utf8'));
   const configuration = await loadHostConfiguration(workspace, undefined, env);
   const build = resolveActiveMode(configuration.catalog, 'wiki-build@1');
   const verify = resolveActiveMode(configuration.catalog, 'wiki-verify@1');
@@ -145,6 +192,13 @@ try {
   if (check === 'schema') {
     assert.deepEqual(Object.keys(parsed.modes), ['wiki-build@1', 'wiki-verify@1', 'wiki-query@1', 'wiki-dream@1']);
     for (const ref of Object.keys(parsed.modes)) assert.equal(configuration.modePackageDirectories.get(ref), mode);
+    // The bundle keeps prompts in prompts/; the manifest expansion above must reproduce each body.
+    assert.match(build.activeMode.prompts.instructions, /Compile a domain-neutral Wiki/);
+    assert.match(build.activeMode.prompts.roles.main[0].text, /wiki_prepare_batches/);
+    assert.match(build.activeMode.prompts.roles.worker[0].text, /wiki_stage_entry/);
+    assert.match(verify.activeMode.prompts.instructions, /wiki_list_staging/);
+    assert.match(query.activeMode.prompts.instructions, /wiki_trace/);
+    assert.match(dream.activeMode.prompts.instructions, /wiki_dream_checkpoint/);
     assert.deepEqual(build.activeMode.reasoning, { mainEffort: 'low', workerEffort: 'medium' });
     assert.deepEqual(verify.activeMode.reasoning, { mainEffort: 'high', workerEffort: 'high' });
     assert.deepEqual(dream.activeMode.reasoning, { mainEffort: 'high', workerEffort: 'high' });
@@ -269,7 +323,7 @@ try {
     });
     assert.equal(descriptor.kind, 'saturn-registrar');
     assert.equal(descriptor.apiVersion, 1);
-    assert.equal(descriptor.version, '0.2.0');
+    assert.equal(descriptor.version, '0.1.0');
     const all = await registry.snapshot({ toolSetVersion: '1' });
     assert.deepEqual(all.definitions.map(item => item.name).sort(), [...dreamReads, ...writes].toSorted());
     assert.equal(all.definitions.find(item => item.name === 'wiki_commit').effects, 'idempotent_write');

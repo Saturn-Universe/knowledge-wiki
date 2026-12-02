@@ -10,7 +10,7 @@ const root = path.resolve(process.env.SATURN_ROOT ??
 const localSaturn = Boolean(process.env.SATURN_ROOT) || existsSync(path.join(root, 'package.json'));
 const exec = promisify(execFile);
 
-describe.skipIf(!localSaturn)('Saturn 0.1.2-dev.9', () => {
+describe.skipIf(!localSaturn)('Saturn host compatibility', () => {
   it.each([
     ['schema', 'validates and loads all four installed Mode definitions'],
     ['filter', 'freezes all eight role snapshots and selects the Verifier via native spawn_team v3'],

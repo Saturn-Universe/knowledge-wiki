@@ -19,7 +19,7 @@ type Registrar = {
 
 export default {
   id: 'knowledge-wiki',
-  version: '0.2.0',
+  version: '0.1.0',
   kind: 'saturn-registrar',
   apiVersion: 1,
   sdkVersion: '0.1.0',
