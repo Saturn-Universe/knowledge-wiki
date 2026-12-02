@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="assets/knowledge-wiki.png" width="128" height="128" alt="">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/knowledge-wiki-pixel-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/knowledge-wiki-pixel-light.svg">
+    <img src="assets/knowledge-wiki-pixel-light.svg" width="128" height="128" alt="">
+  </picture>
 </p>
 
 # Saturn Knowledge Wiki 0.1.0
