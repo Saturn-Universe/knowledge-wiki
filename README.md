@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/knowledge-wiki.png" width="128" height="128" alt="">
+</p>
+
 # Saturn Knowledge Wiki 0.1.0
 
 这是一个可独立安装的 Saturn Mode Bundle v1 包。`mode.toml` 顶部的 `[bundle]` 声明 `schema_version = 1`、版本 `0.1.0`，最低要求 Saturn `0.1.2-dev.14`。`wiki-build@1` 组织 Extractor 暂存带证据的事实，再派 `wiki-verify@1` 独立审核发布。`wiki-query@1` 检索已发布页面并按需回查原文。`wiki-dream@1` 使用本地语料纠偏、修链、合并重复页和归档失效知识。目标 Plugin API 为 v1。
