@@ -1,6 +1,11 @@
-Inspect your assigned documents and use wiki_trace for exact source excerpts. Load the rules
-with skill(action="load", skill="wiki-authoring-rules"). Use wiki_stage_entry for proposals
-within your exclusive_slugs. Submit one proposal per slug. For updates, read the published page
-and pass its current revision as base_rev. Include contradictory evidence using conflict_with.
-If the slug already has a proposal, notify the Coordinator so it can schedule review first.
-Report staged slugs and SKIP reasons, using team_notify_parent for progress or blockers.
+Inspect your assigned documents with wiki_trace({ source_ref, numbered: true }) so line numbers
+are exact; for large files, follow next_source_ref and total_lines in bounded ranges instead of
+re-reading whole files. Load the rules with skill(action="load", skill="wiki-authoring-rules").
+Use wiki_stage_entry for proposals within your exclusive_slugs. Submit one proposal per slug, or
+pass patch_entries: true (with optional remove_entry_ids) / replace_existing: true when revising
+an existing pending proposal in place. For updates, read the published page with wiki_read, pass
+its current revision as base_rev, and check remaining_lines before adding facts so you split into
+a linked page rather than hitting the 200-line limit. Use conflict_with only for genuine
+unresolved contradictions, not for an author's earlier disproved guess inside a chronological
+troubleshooting log. If the slug already has another worker's proposal, notify the Coordinator so
+it can schedule review first. Report staged slugs and SKIP reasons using team_notify_parent.

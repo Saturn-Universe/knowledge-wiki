@@ -207,3 +207,60 @@ it('splits the published topic index when promotion takes it past 150 pages', as
   expect(store.pageFiles('staging')).toEqual([]);
   await expect(wiki.run('wiki_lint', {})).resolves.toMatchObject({ checked_pages: 151, counts: { error: 0 } });
 });
+
+it('supports summary_only and slugs filtering on wiki_list_staging', async () => {
+  const { wiki } = await wikiFixture();
+  await wiki.run('wiki_stage_entry', page({ slug: 'nginx', title: 'Nginx keepalive' }));
+  await wiki.run('wiki_stage_entry', page({ slug: 'reload', title: 'Reload procedure', type: 'decision' }));
+
+  const summary = await wiki.run('wiki_list_staging', { summary_only: true }) as { staging: Record<string, unknown>[] };
+  expect(summary.staging).toHaveLength(2);
+  expect(summary.staging[0]).toMatchObject({ slug: 'nginx', entry_count: 1 });
+  expect(summary.staging[0]).not.toHaveProperty('entries');
+
+  const filtered = await wiki.run('wiki_list_staging', { slugs: ['reload'] }) as { staging: Record<string, unknown>[] };
+  expect(filtered.staging).toHaveLength(1);
+  expect(filtered.staging[0]).toMatchObject({ slug: 'reload', entries: [expect.objectContaining({ id: 'F-01' })] });
+});
+
+it('revises pending proposals in place via patch_entries and replace_existing', async () => {
+  const { wiki, store } = await wikiFixture();
+  await wiki.run('wiki_stage_entry', page({ entries: [fact(), addition()] }));
+
+  // Patch only F-02 while keeping F-01 and existing title/type/tags intact.
+  await expect(wiki.run('wiki_stage_entry', {
+    slug: 'nginx',
+    patch_entries: true,
+    entries: [addition({ claim: 'Reloading Nginx applies updated keepalive settings.' })],
+  })).resolves.toEqual({ slug: 'nginx', base_rev: 0, status: 'proposed', path: staging });
+
+  expect(parseStaging(staging, store.read(staging)!).data).toMatchObject({
+    title: 'Nginx proxy',
+    entries: [
+      { id: 'F-01', claim: exampleQuote },
+      { id: 'F-02', claim: 'Reloading Nginx applies updated keepalive settings.' },
+    ],
+  });
+
+  // Remove F-02 via remove_entry_ids without rewriting F-01.
+  await wiki.run('wiki_stage_entry', {
+    slug: 'nginx',
+    patch_entries: true,
+    entries: [],
+    remove_entry_ids: ['F-02'],
+  });
+  expect(parseStaging(staging, store.read(staging)!).data.entries).toHaveLength(1);
+
+  // Replace entire pending proposal in place.
+  await wiki.run('wiki_stage_entry', page({ title: 'Nginx keepalive revised', replace_existing: true, entries: [addition()] }));
+  expect(parseStaging(staging, store.read(staging)!).data).toMatchObject({
+    title: 'Nginx keepalive revised',
+    entries: [{ id: 'F-02' }],
+  });
+
+  // Reject conflicting flags and patching a missing slug.
+  await expect(wiki.run('wiki_stage_entry', page({ patch_entries: true, replace_existing: true })))
+    .rejects.toMatchObject({ code: 'E_SCHEMA_VIOLATION' });
+  await expect(wiki.run('wiki_stage_entry', { slug: 'missing', patch_entries: true, entries: [fact()] }))
+    .rejects.toMatchObject({ code: 'E_NOT_FOUND' });
+});

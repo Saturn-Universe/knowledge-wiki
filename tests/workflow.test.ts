@@ -232,3 +232,69 @@ it('rejects traversal and external hard-linked raw sources', async () => {
   await expect(wiki.run('wiki_trace', { source_ref: 'raw/external.md' })).rejects.toMatchObject({ code: 'E_PATH_INVALID' });
   expect(store.rawPaths()).toEqual([exampleSource]);
 });
+
+it('supports numbered wiki_trace, EOF clamping, pagination, wiki_read line budgets, and intake previews', async () => {
+  const { wiki, store } = await wikiFixture();
+  const bigLines = [
+    '---',
+    'title: Large Trace Sample',
+    'category: Web',
+    '---',
+    '# Large Trace Sample',
+    ...Array.from({ length: 350 }, (_, index) => `Line payload ${index + 1}`),
+  ];
+  store.write('raw/primary/large.md', bigLines.join('\n') + '\n');
+
+  // Intake metadata includes bytes, total_lines, and frontmatter/heading preview.
+  const prepared = await wiki.run('wiki_prepare_batches', {}) as {
+    batches: { documents: { path: string; bytes: number; total_lines: number; preview: string }[] }[];
+  };
+  const largeDoc = prepared.batches.flatMap(b => b.documents).find(d => d.path === 'raw/primary/large.md');
+  expect(largeDoc).toMatchObject({
+    path: 'raw/primary/large.md',
+    total_lines: 355,
+  });
+  expect(largeDoc!.bytes).toBeGreaterThan(5000);
+  expect(largeDoc!.preview).toContain('title=Large Trace Sample');
+  expect(largeDoc!.preview).toContain('category=Web');
+
+  // Unbounded trace auto-paginates large files and returns next_source_ref.
+  const firstPage = await wiki.run('wiki_trace', { source_ref: 'raw/primary/large.md', numbered: true }) as {
+    start_line: number; end_line: number; total_lines: number; truncated: boolean; clamped: boolean; next_source_ref?: string; text: string;
+  };
+  expect(firstPage).toMatchObject({
+    start_line: 1, end_line: 300, total_lines: 355, truncated: true, clamped: false,
+    next_source_ref: 'raw/primary/large.md#L301-L355',
+  });
+  expect(firstPage.text.startsWith('L1: ---\nL2: title: Large Trace Sample')).toBe(true);
+
+  // Out-of-bounds end line clamps to EOF, and short #L350-355 syntax is accepted.
+  const clamped = await wiki.run('wiki_trace', { source_ref: 'raw/primary/large.md#L350-500', numbered: true }) as {
+    start_line: number; end_line: number; total_lines: number; clamped: boolean; truncated: boolean; text: string;
+  };
+  expect(clamped).toMatchObject({
+    start_line: 350, end_line: 355, total_lines: 355, clamped: true, truncated: false,
+  });
+  expect(clamped.text).toContain('L355: Line payload 350');
+
+  const shortRange = await wiki.run('wiki_trace', { source_ref: 'raw/primary/large.md#L5-5' }) as { text: string };
+  expect(shortRange.text).toBe('# Large Trace Sample');
+
+  // Start line beyond EOF still errors, reporting total_lines.
+  await expect(wiki.run('wiki_trace', { source_ref: 'raw/primary/large.md#L999' }))
+    .rejects.toMatchObject({ code: 'E_PATH_INVALID', details: { total_lines: 355 } });
+
+  // wiki_read reports line_count and remaining_lines before the 200-line ceiling.
+  await wiki.run('wiki_upsert_page', page());
+  const readResult = await wiki.run('wiki_read', { slug: 'nginx' }) as { line_count: number; remaining_lines: number };
+  expect(readResult.line_count).toBeGreaterThan(10);
+  expect(readResult.line_count + readResult.remaining_lines).toBe(200);
+
+  // Parallel pure reads execute cleanly without exclusive lock contention.
+  const parallelReads = await Promise.all(Array.from({ length: 16 }, () => Promise.all([
+    wiki.run('wiki_trace', { source_ref: `${exampleSource}#L2` }),
+    wiki.run('wiki_read', { slug: 'nginx' }),
+    wiki.run('wiki_list_staging', { summary_only: true }),
+  ])));
+  expect(parallelReads).toHaveLength(16);
+});

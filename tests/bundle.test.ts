@@ -100,7 +100,7 @@ describe('Mode Bundle v1 manifest', () => {
       schema_version: 1,
       name: 'knowledge-wiki',
       version: '0.1.0',
-      min_saturn_version: '0.1.2-dev.14',
+      min_saturn_version: '0.1.3-dev.10',
       license: 'AGPL-3.0-only',
       homepage: 'https://github.com/Saturn-Universe/knowledge-wiki',
       description: 'Compile, verify, query, and maintain a source-backed local Knowledge Wiki.',
@@ -153,7 +153,7 @@ describe('Mode Bundle v1 manifest', () => {
     expect(descriptor.default.version).toBe('0.1.0');
     expect(descriptor.default.kind).toBe('saturn-registrar');
     expect(descriptor.default.apiVersion).toBe(1);
-    expect(readFileSync(path.join(projectRoot, 'README.md'), 'utf8').split(/\r?\n/)[0]).toBe(
+    expect(readFileSync(path.join(projectRoot, 'README.md'), 'utf8').split(/\r?\n/).find(line => line.startsWith('# '))).toBe(
       '# Saturn Knowledge Wiki 0.1.0',
     );
   });

@@ -7,11 +7,11 @@ description: Compile dated, source-backed Wiki facts and preserve evidence when 
 
 - Admit facts that change a technical decision, document configuration behavior, or identify a repeatable diagnosis. Use one claim of up to 300 characters per fact.
 - Read SCHEMA.md before choosing page types and tags. Resolve aliases to a canonical slug and keep one page per entity or topic.
-- Use wiki_trace to capture the shortest exact quotation that supports the claim. Cite `raw/path#Lstart-Lend` and supply the evidence date in `as_of`.
+- Use `wiki_trace({ source_ref, numbered: true })` to read exact line numbers and capture the shortest verbatim quotation that supports the claim. For large raw files, read bounded ranges via `next_source_ref` / `total_lines` rather than dumping whole files repeatedly. Cite `raw/path#Lstart-Lend` and supply the evidence date in `as_of`.
 - Return SKIP for lock files, empty notes, routine logs, duplicates, or unsupported speculation. Leave credentials in the source system and exclude them from the Wiki.
 - Use `valid_from` and an exclusive `valid_to`. Use `null` while the fact is current. For a replacement, pass `supersede_entry_id` and use the date the replacement took effect. The previous entry remains readable.
-- For contradictory evidence, add the second claim with `conflict_with` set to the first fact's ID. Keep both citations. The page stays in `conflict` status while any contradiction remains open.
-- Keep pages at 200 lines or fewer. Split growing pages by subtopic or decision and link the new pages through the `links` field.
+- For genuine contradictory evidence across independent sources or unresolved disputes, add the second claim with `conflict_with` set to the first fact's ID and keep both citations (the page stays in `conflict` status while any contradiction remains open). Do NOT record an author's disproved early hypothesis from a chronological troubleshooting or writeup log as an unresolved `conflict_with` pair when later lines in the same document clearly establish the verified conclusion — record the verified conclusion (and optionally a concise pitfall fact if the false lead is a reusable trap).
+- Keep pages at 200 lines or fewer. Check `remaining_lines` from `wiki_read` before adding facts to an existing page; split growing pages by subtopic or decision and link the new pages through the `links` or `relations` field.
 
 ## Domain schema and redaction
 
@@ -21,7 +21,7 @@ description: Compile dated, source-backed Wiki facts and preserve evidence when 
 
 ## Extractor submission
 
-- Call `wiki_stage_entry` once per assigned canonical slug. A new page has `base_rev: 0`. For an update, use `wiki_read` and supply its current revision as `base_rev`.
+- Call `wiki_stage_entry` once per assigned canonical slug. A new page has `base_rev: 0`. For an update, use `wiki_read` and supply its current revision as `base_rev`. When revising specific facts on an existing pending proposal, pass `patch_entries: true` (with only the changed/added facts and optional `remove_entry_ids`) or `replace_existing: true` instead of rewriting untouched entries from scratch.
 - Submit the new facts with their quotations, `as_of` dates, and line references. Include `supersede_entry_id` or `conflict_with` when the facts relate to earlier entries, and supply page tags and links when they change.
 - Report staged slugs and blockers to the Coordinator. If a proposal already exists for a slug, report it so the Coordinator can schedule review and reassign any remaining work.
 

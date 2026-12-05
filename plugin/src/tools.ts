@@ -15,10 +15,10 @@ import { lint } from './lint.js';
 import { auditReason, mergeInput, planMerge, planRepair, reason, repairInput } from './maintenance.js';
 import { replaceIndex, SearchIndex } from './search.js';
 import {
-  canonical, frontmatter, json, logRows, markdownLabel, parseSchema, parseStaging, planIndex, planLog,
+  canonical, frontmatter, json, logRows, markdownLabel, PAGE_LIMIT, parseSchema, parseStaging, planIndex, planLog,
   serialize, Store, topicMap, wikiLinks,
 } from './store.js';
-import { ageDays, configData, date, factId, fail, slug, stagingData, status, tier, validate, WikiError } from './types.js';
+import { ageDays, configData, date, factId, fail, lines, slug, stagingData, status, tier, validate, WikiError } from './types.js';
 import type { Changes, Manifest, Page, PageData, Recall, WikiConfig } from './types.js';
 
 const initInput = z.strictObject({
@@ -28,6 +28,10 @@ const initInput = z.strictObject({
   initGit: z.boolean().optional(),
 });
 const emptyInput = z.strictObject({});
+const listStagingInput = z.strictObject({
+  slugs: z.array(slug).optional(),
+  summary_only: z.boolean().optional(),
+});
 const prepareInput = z.strictObject({
   force: z.boolean().optional(),
   entities_by_path: z.record(z.string(), z.array(slug)).optional(),
@@ -39,7 +43,11 @@ const searchInput = z.strictObject({
   limit: z.number().int().min(1).max(50).optional(), include_raw: z.boolean().optional(),
 });
 const readInput = z.strictObject({ slug });
-const traceInput = z.strictObject({ source_ref: z.string().min(1).max(1024) });
+const traceInput = z.strictObject({
+  source_ref: z.string().min(1).max(1024),
+  numbered: z.boolean().optional(),
+  max_lines: z.number().int().min(1).max(2000).optional(),
+});
 const archiveInput = readInput.extend({ expected_rev: z.number().int().positive().optional(), reason: reason.optional() });
 const note = reason;
 const promoteInput = readInput.extend({
@@ -55,16 +63,16 @@ const commitInput = z.strictObject({ message: note.refine(value => !value.includ
 export const toolSpecs = {
   wiki_init: { schema: initInput, effects: 'idempotent_write', description: 'Initialize a Knowledge Wiki and its source intake directories.' },
   wiki_orient: { schema: emptyInput, effects: 'read', description: 'Read the Wiki schema, index or topic map, and the last 20 log entries.' },
-  wiki_prepare_batches: { schema: prepareInput, effects: 'idempotent_write', description: 'Update the raw intake manifest and plan batches with exclusive entity ownership. Dispatch parallel:false batches individually after the parallel phase.' },
+  wiki_prepare_batches: { schema: prepareInput, effects: 'idempotent_write', description: 'Update the raw intake manifest and plan batches with exclusive entity ownership, including bytes, total_lines, and a preview for each document. Dispatch parallel:false batches individually after the parallel phase.' },
   wiki_upsert_page: { schema: upsertToolInput, effects: 'non_idempotent_write', description: 'Create or append sourced facts. Use supersede_entry_id or conflict_with to retain prior facts. Supply expected_rev to update; use entries: [] when changing only typed relations.' },
   wiki_search: { schema: searchInput, effects: 'read', description: 'Find published pages by BM25 and aliases. Use include_raw to search original sources if no published page matches.' },
-  wiki_read: { schema: readInput, effects: 'read', description: 'Read a published page by canonical slug or alias and report its freshness.' },
-  wiki_trace: { schema: traceInput, effects: 'read', description: 'Read a raw source or cite its original lines using raw/path#Lstart-Lend.' },
+  wiki_read: { schema: readInput, effects: 'read', description: 'Read a published page by canonical slug or alias and report its freshness, line_count, and remaining_lines before the 200-line ceiling.' },
+  wiki_trace: { schema: traceInput, effects: 'read', description: 'Read a raw source or line range using raw/path#Lstart-Lend. Pass numbered: true for L<n>: line prefixes, and use max_lines / next_source_ref to page through large files. Out-of-bounds end lines clamp to EOF.' },
   wiki_lint: { schema: emptyInput, effects: 'read', description: 'Check the health, links, index, and provenance of the Wiki.' },
   wiki_archive: { schema: archiveInput, effects: 'non_idempotent_write', description: 'Archive a published page and mark its inbound links as archived.' },
   wiki_rebuild_index: { schema: emptyInput, effects: 'idempotent_write', description: 'Rebuild the Markdown catalog and local full-text index from source files.' },
-  wiki_stage_entry: { schema: stageToolInput, effects: 'non_idempotent_write', description: 'Stage sourced facts for independent review. Supply base_rev for an existing published page.' },
-  wiki_list_staging: { schema: emptyInput, effects: 'read', description: 'List staged proposals, reviewable facts, sources, conflicts and current published revisions.' },
+  wiki_stage_entry: { schema: stageToolInput, effects: 'non_idempotent_write', description: 'Stage sourced facts for independent review. Supply base_rev for an existing published page. Pass patch_entries: true (with optional remove_entry_ids) or replace_existing: true to revise an existing pending proposal in place.' },
+  wiki_list_staging: { schema: listStagingInput, effects: 'read', description: 'List staged proposals, reviewable facts, sources, conflicts and current published revisions. Pass summary_only: true for lightweight queue listing or slugs: [...] to fetch full facts for assigned slugs only.' },
   wiki_promote_staging: { schema: promoteInput, effects: 'non_idempotent_write', description: 'Publish a reviewed proposal after rechecking source bytes and the published revision.' },
   wiki_reject_staging: { schema: rejectInput, effects: 'non_idempotent_write', description: 'Reject and remove a proposal with an audit reason.' },
   wiki_resolve_conflict: { schema: resolveInput, effects: 'non_idempotent_write', description: 'Close the losing fact from a dated conflict while preserving history and optionally adding a sourced resolution fact.' },
@@ -76,9 +84,13 @@ export const toolSpecs = {
 } as const;
 export type ToolName = keyof typeof toolSpecs;
 
+const pureReadTools = new Set<ToolName>([
+  'wiki_orient', 'wiki_list_staging', 'wiki_read', 'wiki_trace', 'wiki_lint', 'wiki_dream_status',
+]);
+
 export class Wiki {
   readonly store: Store;
-  private readonly config: WikiConfig;
+  readonly config: WikiConfig;
   private readonly redact: ReturnType<typeof createRedactor>;
 
   constructor(
@@ -115,7 +127,7 @@ export class Wiki {
 
   async run(name: ToolName, input: unknown, signal?: AbortSignal) {
     const store = this.store;
-    return store.locked(name === 'wiki_init', () => {
+    const execute = () => {
       signal?.throwIfAborted();
       const spec = toolSpecs[name];
       const now = this.options.now?.() ?? new Date();
@@ -142,8 +154,7 @@ export class Wiki {
         case 'wiki_upsert_page': return this.upsert(parseUpsert(input), now);
         case 'wiki_stage_entry': return this.stage(validate(stageToolInput, input), now);
         case 'wiki_list_staging':
-          validate(emptyInput, input);
-          return this.listStaging();
+          return this.listStaging(validate(listStagingInput, input));
         case 'wiki_promote_staging': return this.promote(validate(promoteInput, input), now);
         case 'wiki_reject_staging': return this.reject(validate(rejectInput, input), now);
         case 'wiki_resolve_conflict': return this.resolveConflict(validate(resolveInput, input), now);
@@ -163,10 +174,22 @@ export class Wiki {
           const days = Math.floor(ageDays(page.data.updated, now));
           const freshness_warning = ageDays(page.data.updated, now) > threshold
             ? `Page updated ${days} days ago. Verify against current raw sources.` : null;
-          return { freshness_warning, path: page.path, frontmatter: page.data, markdown: page.body,
-            ...graphContext(page, pages, aliases) };
+          const rawPageText = store.read(page.path);
+          const line_count = lines(rawPageText ?? serialize(page.data, page.body)).length;
+          return {
+            freshness_warning, path: page.path, line_count,
+            remaining_lines: Math.max(0, PAGE_LIMIT - line_count),
+            frontmatter: page.data, markdown: page.body,
+            ...graphContext(page, pages, aliases),
+          };
         }
-        case 'wiki_trace': return trace(store, validate(traceInput, input).source_ref);
+        case 'wiki_trace': {
+          const request = validate(traceInput, input);
+          return trace(store, request.source_ref, undefined, {
+            numbered: request.numbered,
+            max_lines: request.max_lines,
+          });
+        }
         case 'wiki_lint': {
           validate(emptyInput, input);
           return lint(store, now, this.config.freshnessWarnDays);
@@ -194,7 +217,8 @@ export class Wiki {
           return store.commit(changes, () => this.rebuildDerived(pages));
         }
       }
-    });
+    };
+    return pureReadTools.has(name) ? store.readable(execute) : store.locked(name === 'wiki_init', execute);
   }
 
   private init(input: z.infer<typeof initInput>, now: Date) {
@@ -293,50 +317,124 @@ export class Wiki {
   private stage(input: z.infer<typeof stageToolInput>, now: Date) {
     const store = this.store;
     const { aliases, key, old } = this.publishedTarget(input.slug);
-    const { base_rev: expected_rev, entries, ...proposal } = input;
-    const additions = entries.map(parseSourcedEntry);
-    const candidate = this.reviewedPage({ ...proposal, expected_rev, entries: additions }, old, aliases, now);
-    const base_rev = old?.data.rev ?? 0;
+    const {
+      base_rev: expected_rev, entries, replace_existing, patch_entries, remove_entry_ids, ...proposal
+    } = input;
     const destination = `staging/${key}.md`;
-    if (store.staging().some(item => canonical(item.data.slug, aliases) === key)) {
+    const existingStaged = store.staging().find(item => canonical(item.data.slug, aliases) === key);
+    if (patch_entries && replace_existing) {
+      fail('E_SCHEMA_VIOLATION', 'Choose either patch_entries or replace_existing, not both.');
+    }
+    if (patch_entries && !existingStaged) {
+      fail('E_NOT_FOUND', 'No pending staging proposal found to patch.', { slug: key });
+    }
+    if (existingStaged && !replace_existing && !patch_entries) {
       fail('E_STAGING_EXISTS', 'This slug already has a pending proposal.', { slug: key });
     }
+
+    let mergedProposal = proposal;
+    let additions = entries.map(parseSourcedEntry);
+    let mergedLinks = input.links;
+    let mergedSources = input.sources;
+    let resolvedExpectedRev = expected_rev;
+
+    if (patch_entries && existingStaged) {
+      const prior = existingStaged.data;
+      const priorLinks = 'links' in prior ? prior.links : ('body' in existingStaged ? wikiLinks(customBody(existingStaged.body), aliases) : []);
+      const priorBaseRev = 'base_rev' in prior ? prior.base_rev : 0;
+      resolvedExpectedRev = expected_rev ?? priorBaseRev;
+      const removeSet = new Set(remove_entry_ids ?? []);
+      const incomingById = new Map(additions.map(entry => [entry.id, entry]));
+      const combined: ReturnType<typeof parseSourcedEntry>[] = [];
+      for (const priorEntry of prior.entries) {
+        if (removeSet.has(priorEntry.id)) continue;
+        const replacement = incomingById.get(priorEntry.id);
+        if (replacement) {
+          combined.push(replacement);
+          incomingById.delete(priorEntry.id);
+        } else {
+          const { source_sha256: _sha, ...cleanPrior } = priorEntry;
+          combined.push(parseSourcedEntry(cleanPrior));
+        }
+      }
+      for (const extra of incomingById.values()) combined.push(extra);
+      if (!combined.length) {
+        fail('E_SCHEMA_VIOLATION', 'A patched staging proposal must retain at least one fact.');
+      }
+      additions = combined;
+      mergedLinks = input.links ?? priorLinks;
+      mergedSources = input.sources;
+      mergedProposal = {
+        ...proposal,
+        title: proposal.title ?? prior.title,
+        type: proposal.type ?? prior.type,
+        tags: proposal.tags ?? prior.tags,
+        trust_tier: proposal.trust_tier ?? prior.trust_tier,
+        confidence: proposal.confidence ?? prior.confidence,
+        relations: proposal.relations !== undefined ? proposal.relations : prior.relations,
+      };
+    } else if (!additions.length) {
+      fail('E_SCHEMA_VIOLATION', 'Supply at least one sourced fact when creating or replacing a staging proposal.');
+    }
+
+    const candidate = this.reviewedPage({ ...mergedProposal, expected_rev: resolvedExpectedRev, entries: additions }, old, aliases, now);
+    const base_rev = old?.data.rev ?? 0;
     const facts = candidate.data.entries.slice(-additions.length).map((entry, index) => ({
       ...entry, supersede_entry_id: additions[index].supersede_entry_id,
     }));
     const cited = new Set([
-      ...(input.sources ?? []).map(item => `${item.path}#${item.sha256}`),
+      ...(mergedSources ?? []).map(item => `${item.path}#${item.sha256}`),
       ...facts.map(entry => `${entry.source_ref.split('#')[0]}#${entry.source_sha256}`),
     ]);
     const { rev: _revision, ...metadata } = candidate.data;
     const data = validate(stagingData, {
       ...metadata, base_rev, status: 'proposed', entries: facts,
       sources: metadata.sources.filter(item => cited.has(`${item.path}#${item.sha256}`)),
-      links: [...new Set((input.links ?? []).map(link => canonical(link, aliases)))],
+      links: [...new Set((mergedLinks ?? []).map(link => canonical(link, aliases)))],
       has_conflict: candidate.data.status === 'conflict',
     });
     const content = serialize(data, `# ${markdownLabel(data.title)}\n`);
     this.redact(content);
+    // Remove stale alias-named staging file if the canonical path differs.
+    if (existingStaged && existingStaged.path !== destination) {
+      store.commit(new Map([[existingStaged.path, null]]), () => undefined);
+    }
     store.write(destination, content);
     return { slug: key, base_rev, status: data.status, path: destination };
   }
 
-  private listStaging() {
+  private listStaging(input: z.infer<typeof listStagingInput> = {}) {
     const store = this.store;
     const aliases = store.aliases();
     const revisions = new Map(store.pages().map(page => [page.data.slug, page.data.rev]));
-    return { staging: store.staging().map(item => {
+    const wanted = input.slugs === undefined
+      ? undefined
+      : new Set(input.slugs.flatMap(value => [value, canonical(value, aliases)]));
+    const items = store.staging().filter(item => {
+      if (!wanted) return true;
+      return wanted.has(item.data.slug) || wanted.has(canonical(item.data.slug, aliases));
+    });
+    return { staging: items.map(item => {
       const { data } = item;
       const base_rev = 'base_rev' in data ? data.base_rev : 0;
       const key = canonical(data.slug, aliases);
       const current_rev = revisions.get(key) ?? 0;
+      const stale = base_rev !== current_rev || key !== data.slug;
+      const raw_paths = [...new Set(data.sources.map(source => source.path))];
+      const has_conflict = 'has_conflict' in data ? data.has_conflict : hasOpenConflicts(data.entries);
+      if (input.summary_only) {
+        return {
+          slug: data.slug, path: item.path, title: data.title, type: data.type, tags: data.tags,
+          base_rev, current_rev, stale, entry_count: data.entries.length, raw_paths, has_conflict,
+        };
+      }
       return {
         slug: data.slug, path: item.path, title: data.title, type: data.type, tags: data.tags,
-        base_rev, current_rev, stale: base_rev !== current_rev || key !== data.slug, entries: data.entries,
+        base_rev, current_rev, stale, entries: data.entries,
         links: 'links' in data ? data.links : ('body' in item ? wikiLinks(customBody(item.body), aliases) : []),
         ...(data.relations === undefined ? {} : { relations: data.relations }),
-        raw_paths: [...new Set(data.sources.map(source => source.path))],
-        has_conflict: 'has_conflict' in data ? data.has_conflict : hasOpenConflicts(data.entries),
+        raw_paths,
+        has_conflict,
       };
     }) };
   }

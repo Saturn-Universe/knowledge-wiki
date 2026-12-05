@@ -8,7 +8,7 @@
 
 # Saturn Knowledge Wiki 0.1.0
 
-这是一个可独立安装的 Saturn Mode Bundle v1 包。`mode.toml` 顶部的 `[bundle]` 声明 `schema_version = 1`、版本 `0.1.0`，最低要求 Saturn `0.1.2-dev.14`。`wiki-build@1` 组织 Extractor 暂存带证据的事实，再派 `wiki-verify@1` 独立审核发布。`wiki-query@1` 检索已发布页面并按需回查原文。`wiki-dream@1` 使用本地语料纠偏、修链、合并重复页和归档失效知识。目标 Plugin API 为 v1。
+这是一个可独立安装的 Saturn Mode Bundle v1 包。`mode.toml` 顶部的 `[bundle]` 声明 `schema_version = 1`、版本 `0.1.0`，最低要求 Saturn `0.1.3-dev.10`（SDK `0.1.3-dev.12`）。`wiki-build@1` 组织 Extractor 暂存带证据的事实，再派 `wiki-verify@1` 独立审核发布。`wiki-query@1` 检索已发布页面并按需回查原文。`wiki-dream@1` 使用本地语料纠偏、修链、合并重复页和归档失效知识。目标 Plugin API 为 v1。
 
 ## 安装
 
@@ -25,7 +25,7 @@ saturn mode install .
 saturn mode install https://github.com/Saturn-Universe/knowledge-wiki
 ```
 
-插件使用 Node.js 22.13 或更新版本的内置 SQLite。Saturn `0.1.2-dev.14` 宿主使用 Node.js 26。低于该版本的 Saturn 无法解析 `[bundle]` 和 `instructions_file` / `text_file`，请先升级。
+插件使用 Node.js 22.13 或更新版本的内置 SQLite。Saturn `0.1.3-dev.10+` 宿主使用 Node.js 26，并提供持久化 Completion Guard、`queryToolExecutions`、`ask_operator`、按角色作用域的 Context Provider 以及 Mode 级 `retry`/`compaction` 配置。低于该版本的 Saturn 请先升级。
 
 需要手工放置时，可用下面的命令。目录内有同名文件时会更新该 Mode 包。
 
@@ -120,16 +120,16 @@ relations:
 | --- | --- |
 | `wiki_init` | 可选的 `schemaTemplatePath`、`entityTypes`、`tagTaxonomy`、`initGit`，默认 `initGit: false`。 |
 | `wiki_orient` | 返回 Schema、索引或主题地图，以及最近 20 条操作记录。 |
-| `wiki_prepare_batches` | 按 SHA-256 跳过未变更文件，可传 `entities_by_path`、`trust_by_path`。用 `force: true` 重新发出上次未完成的批次。 |
+| `wiki_prepare_batches` | 按 SHA-256 跳过未变更文件，返回每份原文的 `bytes`、`total_lines` 与 `preview` 轻摘要，可传 `entities_by_path`、`trust_by_path`。用 `force: true` 重新发出上次未完成的批次。 |
 | `wiki_upsert_page` | 保留 Phase A 的 CLI 运维入口。建页传 `slug`、`title`、`type`、`entries`，更新另传 `expected_rev`。可选 `tags`、`status`、`confidence`、`trust_tier`、`sources` 和 `links`。 |
-| `wiki_stage_entry` | 建议新页传 `slug`、`title`、`type`、`entries`，更新传 `slug`、`entries` 和当前 `base_rev`。可选 `tags`、`trust_tier`、`confidence`、`sources` 和 `links`。 |
+| `wiki_stage_entry` | 建议新页传 `slug`、`title`、`type`、`entries`，更新传 `slug`、`entries` 和当前 `base_rev`。支持 `patch_entries: true`（含可选 `remove_entry_ids`）与 `replace_existing: true` 原地修订待审提案。可选 `tags`、`trust_tier`、`confidence`、`sources` 和 `links`。 |
 | `wiki_list_staging` | 返回提案事实、原文路径、冲突标记、暂存基础修订号与正式修订号。 |
-| `wiki_promote_staging` | 传 `slug`、`expected_base_rev`，可选 `verification_note`。通过原文 SHA-256 和修订号复查后发布。 |
+| `wiki_promote_staging` | 传 `slug`、`expected_base_rev`，可选 `verification_note`。通过原文 SHA-256、修订号与（`requireVerifyTrace: true` 时的）`wiki_trace` 执行记录复查后发布。 |
 | `wiki_reject_staging` | 传 `slug` 和 `reason`，清理暂存并写审计日志。 |
 | `wiki_resolve_conflict` | 传 `slug`、`expected_rev`、`winning_entry_id`、`superseded_entry_id`、`resolved_on`，可选 `resolution_note` 和带完整溯源的 `resolution_entry`。 |
 | `wiki_search` | 传 `query`，可用 `type`、`tags`、`status`、`limit`。当已发布页面无匹配时，`include_raw: true` 回退到原文。 |
-| `wiki_read` | 按 `slug` 或别名读已发布页，返回 `freshness_warning`、普通入链 `inbound_links`、类型化出边 `outbound_relations` 与入边 `inbound_relations`。 |
-| `wiki_trace` | 传 `source_ref`，支持整个原文、单行或连续行，如 `raw/nginx.md#L2-L4`。 |
+| `wiki_read` | 按 `slug` 或别名读已发布页，返回 `freshness_warning`、`line_count`、`remaining_lines`、普通入链 `inbound_links`、类型化出边 `outbound_relations` 与入边 `inbound_relations`。 |
+| `wiki_trace` | 传 `source_ref`，支持整个原文、单行或连续行，如 `raw/nginx.md#L2-L4`；支持 `numbered: true` 带行号前缀、`max_lines` 分页（大文件自动截断并返回 `next_source_ref`）与越界末行自动截断到 EOF。 |
 | `wiki_lint` | 检查索引、入链、原文、待审提案和 Git 状态，按严重级别返回问题。 |
 | `wiki_archive` | 传 `slug` 和可选的 `expected_rev`、`reason`，将原页移入归档并标记其他已发布页面的入链。 |
 | `wiki_rebuild_index` | 重建 Markdown 目录和 SQLite。恢复中断的文件事务后再重建。 |

@@ -2,7 +2,7 @@
 schema_version = 1
 name = "knowledge-wiki"
 version = "0.1.0"
-min_saturn_version = "0.1.2-dev.14"
+min_saturn_version = "0.1.3-dev.10"
 license = "AGPL-3.0-only"
 homepage = "https://github.com/Saturn-Universe/knowledge-wiki"
 description = "Compile, verify, query, and maintain a source-backed local Knowledge Wiki."
@@ -19,7 +19,7 @@ permission_mode = "default"
 denied_tools = ["write_file", "edit_file", "apply_patch", "shell"]
 
 [modes."wiki-build@1".tools.roles.main]
-allowed_tools = ["wiki_orient", "wiki_prepare_batches", "spawn_team", "team_steer_member", "team_stop_member", "wiki_list_staging", "wiki_lint", "wiki_commit"]
+allowed_tools = ["wiki_orient", "wiki_prepare_batches", "spawn_team", "team_steer_member", "team_stop_member", "ask_operator", "wiki_list_staging", "wiki_lint", "wiki_commit"]
 denied_tools = ["wiki_stage_entry", "wiki_upsert_page", "wiki_promote_staging", "wiki_reject_staging", "wiki_resolve_conflict", "write_file", "edit_file", "apply_patch", "shell"]
 
 [modes."wiki-build@1".tools.roles.worker]
@@ -37,6 +37,16 @@ worker_soft_checkpoint_ms = 180000
 [modes."wiki-build@1".reasoning]
 main_effort = "low"
 worker_effort = "medium"
+
+[modes."wiki-build@1".retry]
+model_max_attempts_per_call = 5
+tool_max_attempts_per_call = 3
+base_delay_ms = 2000
+max_delay_ms = 15000
+
+[modes."wiki-build@1".compaction]
+enabled = true
+threshold_ratio = 0.78
 
 [modes."wiki-build@1".prompts]
 instructions_file = "./prompts/wiki-build/instructions.md"
@@ -57,6 +67,10 @@ entry = "./plugin/index.mjs"
 allowed_tools = ["wiki_init", "wiki_orient", "wiki_prepare_batches", "wiki_stage_entry", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint", "wiki_commit"]
 read_only_tools = ["wiki_orient", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint", "wiki_list_staging"]
 auto_approve_tools = ["wiki_init", "wiki_prepare_batches", "wiki_stage_entry", "wiki_commit"]
+
+[modes."wiki-build@1".plugins."knowledge-wiki".config]
+completionGuard = "build"
+contextScope = "main"
 
 [modes."wiki-verify@1"]
 display_name = "Knowledge Wiki Verify"
@@ -79,6 +93,16 @@ allowed_tools = ["wiki_orient", "wiki_list_staging", "wiki_search", "wiki_read",
 main_effort = "high"
 worker_effort = "high"
 
+[modes."wiki-verify@1".retry]
+model_max_attempts_per_call = 5
+tool_max_attempts_per_call = 3
+base_delay_ms = 2000
+max_delay_ms = 15000
+
+[modes."wiki-verify@1".compaction]
+enabled = true
+threshold_ratio = 0.78
+
 [modes."wiki-verify@1".prompts]
 instructions_file = "./prompts/wiki-verify/instructions.md"
 
@@ -88,6 +112,10 @@ entry = "./plugin/index.mjs"
 allowed_tools = ["wiki_orient", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_promote_staging", "wiki_reject_staging", "wiki_resolve_conflict", "wiki_lint", "wiki_rebuild_index"]
 read_only_tools = ["wiki_orient", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint"]
 auto_approve_tools = ["wiki_promote_staging", "wiki_reject_staging", "wiki_resolve_conflict", "wiki_rebuild_index"]
+
+[modes."wiki-verify@1".plugins."knowledge-wiki".config]
+contextScope = "main"
+requireVerifyTrace = true
 
 [modes."wiki-query@1"]
 display_name = "Knowledge Wiki Query"
@@ -124,7 +152,7 @@ permission_mode = "default"
 denied_tools = ["wiki_init", "wiki_prepare_batches", "wiki_stage_entry", "write_file", "edit_file", "apply_patch", "shell"]
 
 [modes."wiki-dream@1".tools.roles.main]
-allowed_tools = ["wiki_orient", "wiki_dream_status", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint", "wiki_upsert_page", "wiki_repair_links", "wiki_merge_pages", "wiki_resolve_conflict", "wiki_archive", "wiki_rebuild_index", "wiki_commit", "wiki_dream_checkpoint", "skill", "spawn_team", "team_steer_member", "team_stop_member"]
+allowed_tools = ["wiki_orient", "wiki_dream_status", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint", "wiki_upsert_page", "wiki_repair_links", "wiki_merge_pages", "wiki_resolve_conflict", "wiki_archive", "wiki_rebuild_index", "wiki_commit", "wiki_dream_checkpoint", "skill", "spawn_team", "team_steer_member", "team_stop_member", "ask_operator"]
 
 [modes."wiki-dream@1".tools.roles.worker]
 allowed_tools = ["wiki_orient", "wiki_dream_status", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint", "wiki_upsert_page", "wiki_repair_links", "wiki_merge_pages", "wiki_resolve_conflict", "wiki_archive", "wiki_rebuild_index", "wiki_commit", "wiki_dream_checkpoint", "skill", "team_notify_parent"]
@@ -137,6 +165,16 @@ max_depth = 1
 main_effort = "high"
 worker_effort = "high"
 
+[modes."wiki-dream@1".retry]
+model_max_attempts_per_call = 5
+tool_max_attempts_per_call = 3
+base_delay_ms = 2000
+max_delay_ms = 15000
+
+[modes."wiki-dream@1".compaction]
+enabled = true
+threshold_ratio = 0.78
+
 [modes."wiki-dream@1".prompts]
 instructions_file = "./prompts/wiki-dream/instructions.md"
 
@@ -146,3 +184,6 @@ entry = "./plugin/index.mjs"
 allowed_tools = ["wiki_orient", "wiki_dream_status", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint", "wiki_upsert_page", "wiki_repair_links", "wiki_merge_pages", "wiki_resolve_conflict", "wiki_archive", "wiki_rebuild_index", "wiki_commit", "wiki_dream_checkpoint"]
 read_only_tools = ["wiki_orient", "wiki_dream_status", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint"]
 auto_approve_tools = ["wiki_upsert_page", "wiki_repair_links", "wiki_merge_pages", "wiki_resolve_conflict", "wiki_archive", "wiki_rebuild_index", "wiki_commit", "wiki_dream_checkpoint"]
+
+[modes."wiki-dream@1".plugins."knowledge-wiki".config]
+completionGuard = "dream"

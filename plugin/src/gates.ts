@@ -8,7 +8,10 @@ import {
 } from './types.js';
 import type { EntryInput, Page, PageData, RawFile, Schema, WikiConfig } from './types.js';
 
-const sourcePattern = /^(raw\/[^#]+?)(?:#L([1-9]\d*)(?:-L([1-9]\d*))?)?$/;
+const strictSourcePattern = /^(raw\/[^#]+?)(?:#L([1-9]\d*)(?:-L([1-9]\d*))?)?$/;
+const traceSourcePattern = /^(raw\/[^#]+?)(?:#L([1-9]\d*)(?:-L?([1-9]\d*))?)?$/;
+const DEFAULT_UNBOUNDED_TRACE_LINES = 300;
+const DEFAULT_UNBOUNDED_TRACE_CHARS = 32_000;
 const normalize = (value: string) => value.replace(/\s+/gu, ' ').trim();
 const defaults = [
   String.raw`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`,
@@ -39,25 +42,96 @@ export function createRedactor(config: WikiConfig) {
   };
 }
 
-export function trace(store: Store, reference: string, load = (file: string) => store.raw(file)) {
-  const parts = sourcePattern.exec(reference);
+export type TraceOptions = {
+  strict?: boolean;
+  numbered?: boolean;
+  max_lines?: number;
+};
+
+export function trace(
+  store: Store,
+  reference: string,
+  load = (file: string) => store.raw(file),
+  options: TraceOptions = {},
+) {
+  const strict = options.strict ?? false;
+  const pattern = strict ? strictSourcePattern : traceSourcePattern;
+  const parts = pattern.exec(reference);
   if (!parts) fail('E_PATH_INVALID', 'Expected raw/path, raw/path#Lstart or raw/path#Lstart-Lend.');
   const raw = load(parts[1]);
   const sourceLines = lines(raw.text);
+  const total_lines = sourceLines.length;
+  const hasRange = Boolean(parts[2]);
   const start = parts[2] ? Number(parts[2]) : 1;
-  const end = parts[3] ? Number(parts[3]) : parts[2] ? start : sourceLines.length;
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || end > sourceLines.length) {
-    fail('E_PATH_INVALID', 'The requested source line range is out of bounds.');
+  const requestedEnd = parts[3] ? Number(parts[3]) : parts[2] ? start : total_lines;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(requestedEnd) || start > requestedEnd) {
+    fail('E_PATH_INVALID', 'The requested source line range is out of bounds.', { total_lines });
   }
+  if (strict) {
+    if (requestedEnd > total_lines) {
+      fail('E_PATH_INVALID', 'The requested source line range is out of bounds.', { total_lines });
+    }
+    return {
+      path: raw.path, sha256: raw.sha256, start_line: start, end_line: requestedEnd, total_lines,
+      clamped: false, truncated: false,
+      text: hasRange ? sourceLines.slice(start - 1, requestedEnd).join('\n') : raw.text,
+    };
+  }
+  if (start > total_lines) {
+    fail('E_PATH_INVALID', `Requested start line ${start} exceeds file length (${total_lines} lines).`, { total_lines });
+  }
+  const clamped = requestedEnd > total_lines;
+  let end = Math.min(requestedEnd, total_lines);
+  let truncated = false;
+  const lineCap = options.max_lines ?? (hasRange ? undefined : DEFAULT_UNBOUNDED_TRACE_LINES);
+  if (lineCap !== undefined && end - start + 1 > lineCap) {
+    end = start + lineCap - 1;
+    truncated = true;
+  }
+  let slice = sourceLines.slice(start - 1, end);
+  // Protect worker context windows from huge single-line / multi-KB dumps on unbounded reads.
+  if (!hasRange && options.max_lines === undefined) {
+    let charCount = 0;
+    const bounded: string[] = [];
+    for (const line of slice) {
+      const nextCount = charCount + line.length + 1;
+      if (bounded.length > 0 && nextCount > DEFAULT_UNBOUNDED_TRACE_CHARS) {
+        truncated = true;
+        break;
+      }
+      bounded.push(line);
+      charCount = nextCount;
+    }
+    if (bounded.length < slice.length) {
+      slice = bounded;
+      end = start + slice.length - 1;
+    }
+  }
+  const fullUnchanged = !hasRange && !truncated && !options.numbered;
+  const text = fullUnchanged
+    ? raw.text
+    : options.numbered
+      ? slice.map((line, index) => `L${start + index}: ${line}`).join('\n')
+      : slice.join('\n');
+  const pageSize = Math.max(1, end - start + 1);
   return {
-    path: raw.path, sha256: raw.sha256, start_line: start, end_line: end,
-    text: parts[2] ? sourceLines.slice(start - 1, end).join('\n') : raw.text,
+    path: raw.path,
+    sha256: raw.sha256,
+    start_line: start,
+    end_line: end,
+    total_lines,
+    clamped,
+    truncated,
+    ...(truncated && end < total_lines
+      ? { next_source_ref: `${raw.path}#L${end + 1}-L${Math.min(total_lines, end + pageSize)}` }
+      : {}),
+    text,
   };
 }
 
 export function proven(store: Store, entry: EntryInput, load?: (file: string) => RawFile) {
   try {
-    const segment = trace(store, entry.source_ref, load);
+    const segment = trace(store, entry.source_ref, load, { strict: true });
     const quote = normalize(entry.evidence_quote);
     if (quote && normalize(segment.text).includes(quote)) return { path: segment.path, sha256: segment.sha256 };
   } catch (error) {
@@ -88,7 +162,10 @@ export const sourcedEntryToolInput = entryInput.partial({ source_ref: true, as_o
 export const upsertToolInput = upsertInput.extend({ entries: z.array(sourcedEntryToolInput) });
 export const stageToolInput = upsertToolInput.omit({ expected_rev: true, status: true }).extend({
   base_rev: z.number().int().nonnegative().optional(),
-  entries: z.array(sourcedEntryToolInput).min(1),
+  entries: z.array(sourcedEntryToolInput),
+  replace_existing: z.boolean().optional(),
+  patch_entries: z.boolean().optional(),
+  remove_entry_ids: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/)).optional(),
 });
 
 export function parseSourcedEntry(entry: z.infer<typeof sourcedEntryToolInput>) {
@@ -156,7 +233,11 @@ export function checkedContent(page: Page, redact: (value: string) => void) {
   const content = serialize(page.data, page.body);
   redact(content);
   const count = lines(content).length;
-  if (count > PAGE_LIMIT) fail('E_PAGE_BLOAT', 'Split the facts into related pages before adding more.', { lines: count });
+  if (count > PAGE_LIMIT) {
+    fail('E_PAGE_BLOAT', 'Split the facts into related pages before adding more.', {
+      lines: count, limit: PAGE_LIMIT, over_by: count - PAGE_LIMIT,
+    });
+  }
   return content;
 }
 

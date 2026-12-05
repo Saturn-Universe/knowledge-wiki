@@ -68,6 +68,10 @@ export const configData = z.strictObject({
   dreamMinActivity: z.number().int().nonnegative().default(5),
   redactPatterns: z.array(z.string()).default([]),
   redactAllowlist: z.array(z.string()).default([]),
+  completionGuard: z.enum(['none', 'build', 'dream']).default('none'),
+  readOnly: z.boolean().default(false),
+  contextScope: z.enum(['global', 'main']).default('global'),
+  requireVerifyTrace: z.boolean().default(false),
 });
 export const manifestData = z.strictObject({
   version: z.literal(1),

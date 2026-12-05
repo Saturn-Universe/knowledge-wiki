@@ -180,13 +180,15 @@ try {
     const { createContextProviderRegistry } = await load('packages/context/dist/index.js');
     const providers = createContextProviderRegistry();
     const statuses = new Map();
+    const hooks = [];
     await adaptSaturnPlugin(descriptor, plugin.config).apply({
       effect() {},
       saturnTools,
       saturnPluginHost: { workspaceRoot: workspace, logger, reportPluginStatus: (id, status) => statuses.set(id, status) },
       saturnContext: { registerProvider: provider => providers.register(provider) },
+      saturnHooks: { register: (identity, hook) => { hooks.push({ identity, hook }); return () => {}; } },
     });
-    return { descriptor, providers, statuses };
+    return { descriptor, providers, statuses, hooks };
   }
 
   if (check === 'schema') {
@@ -211,6 +213,14 @@ try {
       asyncCoordinator: true, defaultConcurrency: 3, maxConcurrency: 4, maxActiveDepth1: 4,
       maxDepth: 1, workerSoftCheckpointMs: 180000,
     });
+    assert.equal(build.activeMode.retry?.toolMaxAttemptsPerCall, 3);
+    assert.equal(verify.activeMode.retry?.toolMaxAttemptsPerCall, 3);
+    assert.equal(dream.activeMode.retry?.toolMaxAttemptsPerCall, 3);
+    assert.equal(build.activeMode.compaction?.enabled, true);
+    assert.equal(verify.activeMode.compaction?.enabled, true);
+    assert.equal(dream.activeMode.compaction?.enabled, true);
+    assert.ok(build.activeMode.tools.roles.main.allowedTools.includes('ask_operator'));
+    assert.ok(dream.activeMode.tools.roles.main.allowedTools.includes('ask_operator'));
   } else if (check === 'filter' || check === 'wire') {
     const { createToolsCorePlugin } = await load(`${host}/cordis/tools/tools-core-plugin.js`);
     const { createBuiltinAgentToolsPlugin } = await load(`${host}/cordis/tools/builtin-agent-tools-plugin.js`);
@@ -248,8 +258,8 @@ try {
         teamAsyncCoordinator: selected.activeMode.team?.asyncCoordinator,
         teamDefaultConcurrency: selected.activeMode.team?.defaultConcurrency ?? 4,
         ...await freezeContextExtensions(workspace, selected.activeMode, undefined) };
-      const main = service.freeze(run, { role: 'main' }).toolSnapshot;
-      const admission = service.freeze(run, { role: 'worker' });
+      const main = service.freeze(run, { role: 'main' }, false, { admission: true, operatorRequests: false }).toolSnapshot;
+      const admission = service.freeze(run, { role: 'worker' }, false, { admission: true, operatorRequests: false });
       const worker = (await service.freezeWorker({ ...run, ...admission }, { members: [] })).toolSnapshot;
       snapshots.push([`${run.modeRef} main`, main], [`${run.modeRef} worker`, worker]);
       workers.set(selected.activeMode.ref, async (name, input) => {
@@ -274,7 +284,7 @@ try {
           'wiki_lint', 'wiki_list_staging', 'wiki_orient', 'wiki_prepare_batches']);
         assert.deepEqual(names(worker), ['skill', 'team_notify_parent', ...reads, 'wiki_init', 'wiki_stage_entry'].toSorted());
         const definition = main.definitions.find(item => item.name === 'spawn_team');
-        assert.equal(definition.version, '3', 'Cross-Mode assignment requires native spawn_team v3.');
+        assert.ok(['3', '6', '7'].includes(definition.version), `Cross-Mode assignment requires native spawn_team v3, v6, or v7, got ${definition.version}.`);
         const { handler } = await service.registry.resolveFrozen(definition);
         const result = await handler.invoke({ reason: 'Review the Nginx proposal',
           members: [{ id: 'nginx-reviewer', task: 'Trace and verify the staged Nginx facts.', modeRef: 'wiki-verify@1' }],
@@ -346,6 +356,9 @@ try {
       assert.equal(invalidKey.outcome.error?.code, 'E_SCHEMA_VIOLATION', name);
     }
     assert.ok(['fts5-bm25', 'memory-bm25'].includes(statuses.get('knowledge-wiki').search_engine));
+    assert.equal(statuses.get('knowledge-wiki').initialized, true);
+    assert.equal(statuses.get('knowledge-wiki').published_pages, 0);
+    assert.equal(statuses.get('knowledge-wiki').pending_staging, 0);
     assert.match((await provider.collect({})).background[0].text, /Wiki index/);
     const invalid = await registry.resolve('wiki_upsert_page', '1');
     const missing = await invalid.handler.invoke({

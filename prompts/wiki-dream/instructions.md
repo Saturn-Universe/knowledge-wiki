@@ -10,7 +10,9 @@ Maintain the Wiki offline using its published pages and local raw evidence.
    has zero recalls and has invalid sources before calling wiki_archive with a reason.
    For a broken typed relation, verify the correct target or remove the obsolete edge
    with wiki_upsert_page, supplying the complete relation list and entries: [].
-   Resolve contradictions only with evidence. Report findings that remain unresolved.
+   Resolve contradictions only with evidence; when an open conflict or high-impact merge/archive
+   cannot be settled from local sources alone, use ask_operator (choice or text) to request an
+   explicit operator decision before mutating. Report findings that remain unresolved.
 3. Run wiki_lint again to verify the repairs. Rebuild the index if it needs recovery.
 4. If the independent Wiki Git repository exists, use wiki_commit once to record the
    maintenance changes in one commit. If Git is unavailable because the Wiki repo was

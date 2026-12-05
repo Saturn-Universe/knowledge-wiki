@@ -1,11 +1,38 @@
 import path from 'node:path';
-import { byPath, canonical } from './store.js';
+import { byPath, canonical, frontmatter } from './store.js';
 import type { Store } from './store.js';
 import { lines, WikiError } from './types.js';
 import type { Manifest, ManifestFile, RawFile } from './types.js';
 
 const locks = /(?:^|\/)(?:[^/]+\.lock(?:\.json)?|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml)$/i;
 const logLine = /^(?:\[?\d{4}-\d{2}-\d{2}[T\s]|\[(?:info|warn|error|debug)\]|(?:INFO|WARN|ERROR|DEBUG)\s|\d{1,3}(?:\.\d{1,3}){3} \S+ \S+ \[)/;
+
+function summarizeRaw(text: string): string {
+  const parts: string[] = [];
+  let body = text;
+  if (/^(?:\uFEFF)?---\r?\n/.test(text)) {
+    try {
+      const parsed = frontmatter(text);
+      body = parsed.body;
+      if (parsed.data && typeof parsed.data === 'object') {
+        const meta = parsed.data as Record<string, unknown>;
+        for (const key of ['title', 'category', 'event', 'status', 'source_type']) {
+          const value = meta[key];
+          if (typeof value === 'string' && value.trim()) parts.push(`${key}=${value.trim()}`);
+        }
+      }
+    } catch {
+      // Ignore malformed frontmatter in arbitrary raw docs and fall back to headings/first line.
+    }
+  }
+  const bodyLines = lines(body).map(row => row.trim()).filter(Boolean);
+  const heading = bodyLines.find(row => /^#{1,3}\s+/.test(row));
+  if (heading) parts.push(heading.replace(/^#{1,3}\s+/, ''));
+  const firstText = bodyLines.find(row => row !== heading && !/^[-*]\s+[A-Za-z]+:/.test(row));
+  if (firstText && parts.join(' | ').length < 180) parts.push(firstText);
+  const combined = parts.join(' | ').replace(/\s+/gu, ' ').trim();
+  return combined.length > 220 ? `${combined.slice(0, 219)}…` : combined;
+}
 
 export function inspectRaw(store: Store, filename: string): { file?: RawFile; skip?: string } {
   try {
@@ -31,7 +58,10 @@ export function prepareBatches(
   const missing = new Set(files.keys());
   const unchanged: string[] = [];
   const skipped: { path: string; status: 'SKIP'; reason: string }[] = [];
-  const tasks: { path: string; sha256: string; trust_tier: ManifestFile['trust_tier']; exclusive_slugs: string[] }[] = [];
+  const tasks: {
+    path: string; sha256: string; trust_tier: ManifestFile['trust_tier']; exclusive_slugs: string[];
+    bytes: number; total_lines: number; preview: string;
+  }[] = [];
   for (const filename of store.rawPaths()) {
     missing.delete(filename);
     const { file, skip } = inspectRaw(store, filename);
@@ -57,6 +87,9 @@ export function prepareBatches(
     tasks.push({
       path: filename, sha256: file.sha256, trust_tier: trust,
       exclusive_slugs: [...new Set(supplied.map(value => canonical(value, aliases)))].sort(byPath),
+      bytes: Buffer.byteLength(file.text, 'utf8'),
+      total_lines: lines(file.text).length,
+      preview: summarizeRaw(file.text),
     });
   }
 

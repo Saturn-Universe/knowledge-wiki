@@ -165,13 +165,21 @@ export class Store {
       realpath: false,
       lockfilePath: this.resolve('.wiki-lock'),
       stale: 120_000,
-      retries: { retries: 30, minTimeout: 20, maxTimeout: 200 },
+      retries: { retries: 60, minTimeout: 20, maxTimeout: 250 },
     }).catch(error => {
       if (error.code === 'ELOCKED') fail('E_BUSY', 'The Wiki is busy. Retry the operation.');
       throw error;
     });
     try { return work(); }
     finally { await release(); }
+  }
+
+  async readable<T>(work: () => T): Promise<T> {
+    if (!exists(this.root)?.isDirectory()) fail('E_NOT_INITIALIZED', 'Run wiki_init first.');
+    // Fast path: pure reads bypass the exclusive lock when no write transaction journal is present.
+    // If a journal is visible, wait on the lock once so an in-flight atomic commit can finish cleanly.
+    if (!this.pending()) return work();
+    return this.locked(false, work);
   }
 
   ensureLayout() {
