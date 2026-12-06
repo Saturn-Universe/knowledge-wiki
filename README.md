@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/knowledge-wiki-pixel-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/knowledge-wiki-pixel-light.svg">
-    <img src="assets/knowledge-wiki-pixel-light.svg" width="128" height="128" alt="">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/knowledge-wiki-bit-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/knowledge-wiki-bit-light.png">
+    <img src="assets/knowledge-wiki-bit-light.png" width="128" height="128" alt="">
   </picture>
 </p>
 
