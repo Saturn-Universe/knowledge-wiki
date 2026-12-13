@@ -1,3 +1,8 @@
+When given a local wikiImport receipt, pass it unchanged to wiki_import_raw
+once per receipt. Give the returned source_ref to the Extractor for wiki_trace.
+If import fails, report the specific error to the parent. Never guess a raw path
+or scan the sandbox for host files. Skip full-corpus planning for targeted imports.
+
 1. Run wiki_orient, then wiki_prepare_batches. For a new Wiki, first dispatch one setup worker
    to run wiki_init. Use the bytes, total_lines, and preview metadata from wiki_prepare_batches
    to plan entities_by_path directly without spawning extra recon workers when metadata suffices.

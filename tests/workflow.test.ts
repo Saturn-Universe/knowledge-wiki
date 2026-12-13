@@ -101,11 +101,17 @@ it('ingests sixteen neutral documents, ranks matches, traces raw evidence and re
   expect(await wiki.run('wiki_search', { query: 'pg', type: 'decision', tags: ['configuration'], status: 'verified' }))
     .toMatchObject({ results: [{ slug: 'postgresql-wal', recall_count: 2, last_recalled_at: '2025-03-01T00:00:00.000Z' }] });
   expect(await wiki.run('wiki_search', { query: 'pg', type: 'entity' })).toMatchObject({ results: [] });
-  store.write('raw/staged-database-rollout.md', '# Rollout\nThe migration introduces connection multiplexing.\n');
+  store.write('raw/staged-database-rollout.md', '# Rollout\nThe migration introduces connection multiplexing.\ncheckpoint journaling\n');
   expect(await wiki.run('wiki_search', { query: 'multiplexing', include_raw: true }))
     .toMatchObject({ results: [{ kind: 'raw', path: 'raw/staged-database-rollout.md' }] });
   expect(await wiki.run('wiki_trace', { source_ref: 'raw/staged-database-rollout.md#L2-L2' }))
     .toMatchObject({ text: 'The migration introduces connection multiplexing.', start_line: 2, end_line: 2 });
+  for (const scope of ['all', 'raw', 'wiki']) {
+    const hits = await wiki.run('wiki_search', { query: 'checkpoint journaling', scope, include_raw: true });
+    if (!('results' in hits)) throw new Error('Expected scoped results.');
+    expect(hits.results.some(row => row.kind === 'raw')).toBe(scope !== 'wiki');
+    expect(hits.results.some(row => row.kind === 'wiki')).toBe(scope !== 'raw');
+  }
   setDate('2025-04-05T00:00:00Z');
   expect(await wiki.run('wiki_read', { slug: 'postgresql-wal' })).toMatchObject({ freshness_warning: expect.stringContaining('35 days') });
 

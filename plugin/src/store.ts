@@ -257,7 +257,7 @@ export class Store {
       fail('E_PATH_INVALID', 'A raw source path is required.');
     }
     const filename = this.resolve(relative);
-    if (!exists(filename)?.isFile()) fail('E_NOT_FOUND', 'Raw source not found.', { path: relative });
+    if (!exists(filename)?.isFile()) fail('E_NOT_FOUND', `Raw source not found: ${relative} under ${this.root}. For local exports, ask wiki-build to run wiki_import_raw with the export receipt first.`, { path: relative });
     const bytes = readFileSync(filename);
     let text: string;
     try {

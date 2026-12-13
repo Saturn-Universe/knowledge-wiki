@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import path from 'node:path';
 import { checkWhitelists, normalizeRelations, proven } from './gates.js';
 import { pageEdges } from './graph.js';
@@ -201,4 +202,36 @@ export function lint(store: Store, now: Date, warnDays?: number) {
   const counts = { error: 0, warning: 0, info: 0 };
   for (const issue of issues) counts[issue.severity]++;
   return { checked_pages: pages.length, counts, issues };
+}
+
+export const lintInput = z.strictObject({
+  summary_only: z.boolean().optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+  offset: z.number().int().nonnegative().optional(),
+  path_prefix: z.string().min(1).optional(),
+  code: z.string().min(1).optional(),
+  severity: z.enum(['error', 'warning', 'info']).optional(),
+});
+
+// Keep the complete report for internal maintenance and checkpoint decisions.
+export function lintPage(report: ReturnType<typeof lint>, input: z.infer<typeof lintInput>) {
+  const matches = report.issues.filter(item =>
+    (!input.path_prefix || item.path.startsWith(input.path_prefix)) &&
+    (!input.code || item.code === input.code) &&
+    (!input.severity || item.severity === input.severity));
+  const offset = input.offset ?? 0;
+  const issues: Issue[] = [];
+  let bytes = 0;
+  if (!input.summary_only) {
+    for (const item of matches.slice(offset, offset + (input.limit ?? 25))) {
+      const clip = (s: string) => s.length > 2048 ? s.slice(0, 2047) + '…' : s;
+      const row = { ...item, path: clip(item.path), detail: clip(item.detail) };
+      bytes += Buffer.byteLength(JSON.stringify(row));
+      if (bytes > 65536) break;
+      issues.push(row);
+    }
+  }
+  const end = offset + issues.length;
+  return { checked_pages: report.checked_pages, counts: report.counts, matched: matches.length,
+    issues, next_offset: !input.summary_only && end < matches.length ? end : null };
 }

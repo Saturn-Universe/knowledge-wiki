@@ -11,7 +11,8 @@ import type { UpsertInput } from './gates.js';
 import { commitWiki, initializeGit, planGitIgnore } from './git.js';
 import { graphContext } from './graph.js';
 import { prepareBatches } from './intake.js';
-import { lint } from './lint.js';
+import { handoff, importMarkdown } from './handoff.js';
+import { lint, lintInput, lintPage } from './lint.js';
 import { auditReason, mergeInput, planMerge, planRepair, reason, repairInput } from './maintenance.js';
 import { replaceIndex, SearchIndex } from './search.js';
 import {
@@ -38,6 +39,7 @@ const prepareInput = z.strictObject({
   trust_by_path: z.record(z.string(), tier).optional(),
 });
 const searchInput = z.strictObject({
+  scope: z.enum(['wiki', 'raw', 'all']).optional(),
   query: z.string().trim().min(1).max(500),
   type: slug.optional(), tags: z.array(slug).optional(), status: status.optional(),
   limit: z.number().int().min(1).max(50).optional(), include_raw: z.boolean().optional(),
@@ -63,12 +65,13 @@ const commitInput = z.strictObject({ message: note.refine(value => !value.includ
 export const toolSpecs = {
   wiki_init: { schema: initInput, effects: 'idempotent_write', description: 'Initialize a Knowledge Wiki and its source intake directories.' },
   wiki_orient: { schema: emptyInput, effects: 'read', description: 'Read the Wiki schema, index or topic map, and the last 20 log entries.' },
+  wiki_import_raw: { schema: handoff, effects: 'idempotent_write', description: 'Pass the local wikiImport receipt (path and sha256) unchanged. Verify and import one Markdown export without overwriting a different file. Use returned source_ref for wiki_trace.' },
   wiki_prepare_batches: { schema: prepareInput, effects: 'idempotent_write', description: 'Update the raw intake manifest and plan batches with exclusive entity ownership, including bytes, total_lines, and a preview for each document. Dispatch parallel:false batches individually after the parallel phase.' },
   wiki_upsert_page: { schema: upsertToolInput, effects: 'non_idempotent_write', description: 'Create or append sourced facts. Use supersede_entry_id or conflict_with to retain prior facts. Supply expected_rev to update; use entries: [] when changing only typed relations.' },
-  wiki_search: { schema: searchInput, effects: 'read', description: 'Find published pages by BM25 and aliases. Use include_raw to search original sources if no published page matches.' },
+  wiki_search: { schema: searchInput, effects: 'read', description: 'Search by scope (wiki, raw, all). Explicit scope overrides include_raw. Use include_raw to search original sources if no published page matches.' },
   wiki_read: { schema: readInput, effects: 'read', description: 'Read a published page by canonical slug or alias and report its freshness, line_count, and remaining_lines before the 200-line ceiling.' },
   wiki_trace: { schema: traceInput, effects: 'read', description: 'Read a raw source or line range using raw/path#Lstart-Lend. Pass numbered: true for L<n>: line prefixes, and use max_lines / next_source_ref to page through large files. Out-of-bounds end lines clamp to EOF.' },
-  wiki_lint: { schema: emptyInput, effects: 'read', description: 'Check the health, links, index, and provenance of the Wiki.' },
+  wiki_lint: { schema: lintInput, effects: 'read', description: 'Check Wiki health. Returns counts and a bounded page. Filter by path_prefix, severity or code. Use next_offset as offset, or summary_only.' },
   wiki_archive: { schema: archiveInput, effects: 'non_idempotent_write', description: 'Archive a published page and mark its inbound links as archived.' },
   wiki_rebuild_index: { schema: emptyInput, effects: 'idempotent_write', description: 'Rebuild the Markdown catalog and local full-text index from source files.' },
   wiki_stage_entry: { schema: stageToolInput, effects: 'non_idempotent_write', description: 'Stage sourced facts for independent review. Supply base_rev for an existing published page. Pass patch_entries: true (with optional remove_entry_ids) or replace_existing: true to revise an existing pending proposal in place.' },
@@ -127,6 +130,7 @@ export class Wiki {
 
   async run(name: ToolName, input: unknown, signal?: AbortSignal) {
     const store = this.store;
+    if (this.config.readOnly && (name === 'wiki_import_raw' || name === 'wiki_prepare_batches')) fail('E_READ_ONLY', 'Use a writable Wiki build mode.');
     const execute = () => {
       signal?.throwIfAborted();
       const spec = toolSpecs[name];
@@ -144,11 +148,19 @@ export class Wiki {
           validate(emptyInput, input);
           const map = store.read(topicMap);
           return {
+            wiki_root: store.root,
+            read_only: this.config.readOnly,
+            workspace_import_dir: this.config.readOnly ? null : this.config.workspaceImportDir,
             schema: store.read('SCHEMA.md'),
             index_path: map === undefined ? 'index.md' : topicMap,
             index: map ?? store.read('index.md'),
             recent_log: logRows(store.read('log.md')).slice(-20),
           };
+        }
+        case 'wiki_import_raw': {
+          const receipt = validate(handoff, input);
+          const ref = importMarkdown(this.workspaceRoot, this.config.workspaceImportDir, store, receipt);
+          return this.prepare({}, now, ref);
         }
         case 'wiki_prepare_batches': return this.prepare(validate(prepareInput, input), now);
         case 'wiki_upsert_page': return this.upsert(parseUpsert(input), now);
@@ -191,8 +203,8 @@ export class Wiki {
           });
         }
         case 'wiki_lint': {
-          validate(emptyInput, input);
-          return lint(store, now, this.config.freshnessWarnDays);
+          const options = validate(lintInput, input);
+          return lintPage(lint(store, now, this.config.freshnessWarnDays), options);
         }
         case 'wiki_archive': return this.archive(validate(archiveInput, input), now);
         case 'wiki_dream_status':
@@ -261,16 +273,16 @@ export class Wiki {
     return { wiki_root: store.root, initialized: true, engine };
   }
 
-  private prepare(input: z.infer<typeof prepareInput>, now: Date) {
+  private prepare(input: z.infer<typeof prepareInput>, now: Date, source_ref?: string) {
     const store = this.store;
     const previous = store.manifest();
-    const { manifest, changed, missing, skipped, ...result } = prepareBatches(store, previous, store.aliases(), input, now);
+    const { manifest, changed, missing, skipped, ...result } = prepareBatches(store, previous, store.aliases(), { ...input, selectedPath: source_ref }, now);
     const changes: Changes = new Map();
     if (json(previous) !== json(manifest)) changes.set('raw/manifest.json', json(manifest));
     return this.withIndex(index => {
       this.openAliases(index);
       store.commit(changes, () => index.updateRaw([...missing, ...skipped.map(item => item.path)], changed));
-      return { ...result, skipped, missing, engine: index.engine };
+      return { ...result, ...(source_ref ? { source_ref } : {}), skipped, missing, engine: index.engine };
     });
   }
 
@@ -534,8 +546,9 @@ export class Wiki {
     return this.withIndex(index => {
       const aliases = this.openAliases(index);
       const recalls = this.store.recalls();
+      if (input.scope === 'raw' || input.scope === 'all') index.syncRaw(this.store);
       let results = index.search({ ...input, include_raw: false }, aliases, recalls);
-      if (!results.length && input.include_raw) {
+      if (!input.scope && !results.length && input.include_raw) {
         index.syncRaw(this.store);
         results = index.search(input, aliases, recalls);
       }

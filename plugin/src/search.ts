@@ -15,7 +15,7 @@ type RecordRow = {
 };
 type Ranked = RecordRow & { score: number };
 export type SearchOptions = {
-  query: string; type?: string; tags?: string[]; status?: PageStatus; limit?: number; include_raw?: boolean;
+  query: string; type?: string; tags?: string[]; status?: PageStatus; limit?: number; include_raw?: boolean; scope?: 'wiki' | 'raw' | 'all';
 };
 
 function tokens(text: string): string[] {
@@ -244,12 +244,13 @@ export class SearchIndex {
         WHERE ${table} MATCH ?
       `).all(expression) as Ranked[];
     };
-    const filtered = ranked('wiki').filter(row => {
+    const filtered = options.scope === 'raw' ? [] : ranked('wiki').filter(row => {
       const tags = JSON.parse(row.tags) as string[];
       return (!options.type || options.type === row.type) &&
         (!options.status || options.status === row.status) && (options.tags ?? []).every(tag => tags.includes(tag));
     });
-    const results = filtered.length || !options.include_raw ? filtered : ranked('raw');
+    const results = options.scope === 'all' ? filtered.concat(ranked('raw'))
+      : options.scope === 'raw' || (!options.scope && !filtered.length && options.include_raw) ? ranked('raw') : filtered;
     return results.sort((a, b) => b.score - a.score || byPath(a.path, b.path)).slice(0, options.limit ?? 10).map(row => {
       const recall = row.slug && Object.hasOwn(recalls, row.slug) ? recalls[row.slug] : undefined;
       return {

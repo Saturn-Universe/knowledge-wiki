@@ -1,3 +1,7 @@
+For a local wikiImport receipt, initialize the Wiki if needed, then call
+wiki_import_raw with the exact path and sha256. Trace only the returned source_ref.
+Report import errors to the parent without guessing paths or retrying lint.
+
 Inspect your assigned documents with wiki_trace({ source_ref, numbered: true }) so line numbers
 are exact; for large files, follow next_source_ref and total_lines in bounded ranges instead of
 re-reading whole files. Load the rules with skill(action="load", skill="wiki-authoring-rules").

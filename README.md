@@ -120,6 +120,7 @@ relations:
 | --- | --- |
 | `wiki_init` | 可选的 `schemaTemplatePath`、`entityTypes`、`tagTaxonomy`、`initGit`，默认 `initGit: false`。 |
 | `wiki_orient` | 返回 Schema、索引或主题地图，以及最近 20 条操作记录。 |
+| `wiki_import_raw` | Build 主代理和 Worker 可传导出凭据 `{path, sha256}`。只导入工作区 `.saturn-wiki/raw/ctf/<event>/<file>.md`，可在 Build 插件配置中设置 `workspaceImportDir` 修改来源目录。目标固定在 Wiki 的 `raw/ctf/` 下，同内容可重试，异内容同名拒绝覆盖。导入后以返回的 `source_ref` 调用 `wiki_trace`。 |
 | `wiki_prepare_batches` | 按 SHA-256 跳过未变更文件，返回每份原文的 `bytes`、`total_lines` 与 `preview` 轻摘要，可传 `entities_by_path`、`trust_by_path`。用 `force: true` 重新发出上次未完成的批次。 |
 | `wiki_upsert_page` | 保留 Phase A 的 CLI 运维入口。建页传 `slug`、`title`、`type`、`entries`，更新另传 `expected_rev`。可选 `tags`、`status`、`confidence`、`trust_tier`、`sources` 和 `links`。 |
 | `wiki_stage_entry` | 建议新页传 `slug`、`title`、`type`、`entries`，更新传 `slug`、`entries` 和当前 `base_rev`。支持 `patch_entries: true`（含可选 `remove_entry_ids`）与 `replace_existing: true` 原地修订待审提案。可选 `tags`、`trust_tier`、`confidence`、`sources` 和 `links`。 |
@@ -127,10 +128,10 @@ relations:
 | `wiki_promote_staging` | 传 `slug`、`expected_base_rev`，可选 `verification_note`。通过原文 SHA-256、修订号与（`requireVerifyTrace: true` 时的）`wiki_trace` 执行记录复查后发布。 |
 | `wiki_reject_staging` | 传 `slug` 和 `reason`，清理暂存并写审计日志。 |
 | `wiki_resolve_conflict` | 传 `slug`、`expected_rev`、`winning_entry_id`、`superseded_entry_id`、`resolved_on`，可选 `resolution_note` 和带完整溯源的 `resolution_entry`。 |
-| `wiki_search` | 传 `query`，可用 `type`、`tags`、`status`、`limit`。当已发布页面无匹配时，`include_raw: true` 回退到原文。 |
+| `wiki_search` | 传 `query`，可用 `type`、`tags`、`status`、`limit`。用 `scope` 选择 `wiki`、`raw` 或 `all`。未指定时，`include_raw: true` 回退到原文。 |
 | `wiki_read` | 按 `slug` 或别名读已发布页，返回 `freshness_warning`、`line_count`、`remaining_lines`、普通入链 `inbound_links`、类型化出边 `outbound_relations` 与入边 `inbound_relations`。 |
 | `wiki_trace` | 传 `source_ref`，支持整个原文、单行或连续行，如 `raw/nginx.md#L2-L4`；支持 `numbered: true` 带行号前缀、`max_lines` 分页（大文件自动截断并返回 `next_source_ref`）与越界末行自动截断到 EOF。 |
-| `wiki_lint` | 检查索引、入链、原文、待审提案和 Git 状态，按严重级别返回问题。 |
+| `wiki_lint` | 检查索引、入链、原文、待审提案和 Git 状态，按严重级别返回全库计数和默认 25 条问题。支持 `summary_only`、`path_prefix`、`code`、`severity`、`limit`（最多 100）和 `offset`。用 `next_offset` 继续读取，`matched` 为过滤后的总数。 |
 | `wiki_archive` | 传 `slug` 和可选的 `expected_rev`、`reason`，将原页移入归档并标记其他已发布页面的入链。 |
 | `wiki_rebuild_index` | 重建 Markdown 目录和 SQLite。恢复中断的文件事务后再重建。 |
 | `wiki_commit` | 可选 `message`、`init_repo`。仅提交受控知识文件。工作树无受控变更时返回 `no_changes: true`。 |

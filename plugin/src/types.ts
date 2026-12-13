@@ -62,6 +62,7 @@ export const schemaData = z.object({
   relationTypes: z.array(slug).default([]),
 });
 export const configData = z.strictObject({
+  workspaceImportDir: z.string().min(1).default('.saturn-wiki/raw/ctf'),
   wikiRoot: z.string().min(1).optional(),
   freshnessWarnDays: z.number().int().positive().optional(),
   dreamMinHours: z.number().nonnegative().default(24),

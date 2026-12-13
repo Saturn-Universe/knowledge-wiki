@@ -50,19 +50,19 @@ export function inspectRaw(store: Store, filename: string): { file?: RawFile; sk
 
 export function prepareBatches(
   store: Store, previous: Manifest, aliases: Record<string, string>,
-  options: { force?: boolean; entities_by_path?: Record<string, string[]>; trust_by_path?: Record<string, ManifestFile['trust_tier']> },
+  options: { selectedPath?: string; force?: boolean; entities_by_path?: Record<string, string[]>; trust_by_path?: Record<string, ManifestFile['trust_tier']> },
   now: Date,
 ) {
   const files = new Map(previous.files.map(file => [file.path, file]));
   const changed: RawFile[] = [];
-  const missing = new Set(files.keys());
+  const missing = new Set<string>(options.selectedPath ? [] : files.keys());
   const unchanged: string[] = [];
   const skipped: { path: string; status: 'SKIP'; reason: string }[] = [];
   const tasks: {
     path: string; sha256: string; trust_tier: ManifestFile['trust_tier']; exclusive_slugs: string[];
     bytes: number; total_lines: number; preview: string;
   }[] = [];
-  for (const filename of store.rawPaths()) {
+  for (const filename of options.selectedPath ? [options.selectedPath] : store.rawPaths()) {
     missing.delete(filename);
     const { file, skip } = inspectRaw(store, filename);
     if (skip) skipped.push({ path: filename, status: 'SKIP', reason: skip });
