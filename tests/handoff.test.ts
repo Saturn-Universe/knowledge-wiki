@@ -1,4 +1,4 @@
-import { linkSync } from 'node:fs';
+import { existsSync, linkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { lintPage } from '../plugin/src/lint.js';
 import { digest, Store } from '../plugin/src/store.js';
@@ -31,6 +31,19 @@ it('imports and traces only the requested local source across roots, including r
   await expect(wiki.run('wiki_import_raw', { ...receipt, sha256: digest('updated') }))
     .rejects.toMatchObject({ code: 'E_SOURCE_CONFLICT' });
   expect(store.read(ref)).toBe(content);
+});
+
+it('keeps missing and corrupt indexes untouched during read-only raw search', async () => {
+  const { store, root } = await wikiFixture();
+  const reader = new Wiki(root, { readOnly: true });
+  const index = store.resolve('.wiki-index.sqlite');
+  rmSync(index);
+  const search = () => reader.run('wiki_search', { query: 'Nginx', scope: 'raw' });
+  await expect(search()).resolves.toMatchObject({ results: [{ path: exampleSource }] });
+  expect(existsSync(index)).toBe(false);
+  writeFileSync(index, 'invalid database');
+  await expect(search()).resolves.toMatchObject({ results: [{ path: exampleSource }] });
+  expect(readFileSync(index, 'utf8')).toBe('invalid database');
 });
 
 it('rejects traversal, hard links and unrelated files, accepts a shared root', async () => {

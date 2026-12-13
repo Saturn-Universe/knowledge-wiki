@@ -29151,7 +29151,7 @@ The stored catalog is missing or exceeds 150 lines. ${guide}`;
 }
 
 // plugin/src/tools.ts
-import { readFileSync as readFileSync4 } from "node:fs";
+import { existsSync as existsSync2, readFileSync as readFileSync4 } from "node:fs";
 import path7 from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30399,15 +30399,28 @@ function excerpt(text, terms) {
 var SearchIndex = class {
   db;
   engine;
-  constructor(store, forceFallback = false, filename = ".wiki-index.sqlite") {
-    this.db = new DatabaseSync(store.resolve(filename));
+  constructor(store, forceFallback = false, filename = ".wiki-index.sqlite", mode = "write") {
+    const dbPath = mode === "memory" ? ":memory:" : store.resolve(filename);
+    this.db = new DatabaseSync(dbPath, { readOnly: mode === "read" });
     try {
+      this.db.exec("PRAGMA busy_timeout = 5000;");
+      if (mode === "read") {
+        if (forceFallback) {
+          this.engine = "memory-bm25";
+        } else {
+          const hasFts = this.db.prepare(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'wiki_fts' LIMIT 1"
+          ).get();
+          this.engine = hasFts ? "fts5-bm25" : "memory-bm25";
+        }
+        return;
+      }
       this.db.exec(`
-        PRAGMA busy_timeout = 5000;
         CREATE TABLE IF NOT EXISTS documents (
           path TEXT PRIMARY KEY, kind TEXT NOT NULL, slug TEXT, title TEXT NOT NULL, body TEXT NOT NULL,
           type TEXT, tags TEXT NOT NULL, status TEXT, last_recalled_at TEXT, recall_count INTEGER NOT NULL
         );
+        CREATE INDEX IF NOT EXISTS documents_kind_slug ON documents(kind, slug);
         CREATE TABLE IF NOT EXISTS links (
           from_slug TEXT NOT NULL, to_slug TEXT NOT NULL, PRIMARY KEY(from_slug, to_slug)
         );
@@ -30452,8 +30465,42 @@ var SearchIndex = class {
     }
   }
   ready(aliases) {
-    const previous = this.db.prepare("SELECT value FROM index_state WHERE key = ?").get("format")?.value;
-    return previous === JSON.stringify([3, this.engine, aliases]);
+    try {
+      const previous = this.db.prepare("SELECT value FROM index_state WHERE key = ?").get("format")?.value;
+      return previous === JSON.stringify([3, this.engine, aliases]);
+    } catch {
+      return false;
+    }
+  }
+  lookupWikiPath(slug2) {
+    const row = this.db.prepare(
+      "SELECT path FROM documents WHERE kind = 'wiki' AND slug = ? LIMIT 1"
+    ).get(slug2);
+    return row?.path;
+  }
+  inboundGraph(slug2) {
+    const linkRows = this.db.prepare(`
+      SELECT l.from_slug
+      FROM links l
+      JOIN documents d ON d.kind = 'wiki' AND d.slug = l.from_slug
+      WHERE l.to_slug = ? AND l.from_slug != ? AND (d.status IS NULL OR d.status != 'proposed')
+      ORDER BY d.path
+    `).all(slug2, slug2);
+    const relRows = this.db.prepare(`
+      SELECT r.from_slug, r.type, r.note
+      FROM relations r
+      JOIN documents d ON d.kind = 'wiki' AND d.slug = r.from_slug
+      WHERE r.to_slug = ? AND r.from_slug != ? AND (d.status IS NULL OR d.status != 'proposed')
+      ORDER BY d.path, r.ordinal
+    `).all(slug2, slug2);
+    return {
+      inbound_links: linkRows.map((row) => row.from_slug),
+      inbound_relations: relRows.map((row) => ({
+        type: row.type,
+        ...row.note !== null ? { note: row.note } : {},
+        source: row.from_slug
+      }))
+    };
   }
   remove(path9, kind) {
     if (this.engine === "fts5-bm25") this.db.prepare(`DELETE FROM ${kind}_fts WHERE path = ?`).run(path9);
@@ -30717,13 +30764,43 @@ var Wiki = class {
   store;
   config;
   redact;
-  withIndex(work) {
-    const index = new SearchIndex(this.store, this.options.forceFallback);
+  withIndex(work, mode = "write") {
+    const index = new SearchIndex(this.store, this.options.forceFallback, ".wiki-index.sqlite", mode);
     try {
       this.options.onEngine?.(index.engine);
       return work(index);
     } finally {
       index.close();
+    }
+  }
+  readIndexedPage(key, aliases) {
+    if (!existsSync2(this.store.resolve(".wiki-index.sqlite"))) return void 0;
+    try {
+      return this.withIndex((index) => {
+        if (!index.ready(aliases)) return void 0;
+        const pathCandidate = index.lookupWikiPath(key);
+        if (!pathCandidate) {
+          for (const dir of directories) {
+            if (this.store.read(`wiki/${dir}/${key}.md`) !== void 0) return void 0;
+          }
+          fail("E_NOT_FOUND", "Published Wiki page not found.", { slug: key });
+        }
+        const rawPageText = this.store.read(pathCandidate);
+        if (rawPageText === void 0) return void 0;
+        const page = parsePage(pathCandidate, rawPageText);
+        if (page.data.slug !== key) return void 0;
+        return {
+          page,
+          rawPageText,
+          graph: {
+            ...index.inboundGraph(key),
+            outbound_relations: pageEdges(page, aliases).relations
+          }
+        };
+      }, "read");
+    } catch (error62) {
+      if (error62 instanceof WikiError) throw error62;
+      return void 0;
     }
   }
   openAliases(index) {
@@ -30794,12 +30871,23 @@ var Wiki = class {
         case "wiki_read": {
           const aliases = store.aliases();
           const key = canonical(validate2(readInput, input2).slug, aliases);
-          const pages = store.pages();
-          const page = pages.find((item) => item.data.slug === key) ?? fail("E_NOT_FOUND", "Published Wiki page not found.", { slug: key });
+          const indexed = this.readIndexedPage(key, aliases);
+          let page;
+          let rawPageText;
+          let graph;
+          if (indexed) {
+            page = indexed.page;
+            rawPageText = indexed.rawPageText;
+            graph = indexed.graph;
+          } else {
+            const pages = store.pages();
+            page = pages.find((item) => item.data.slug === key) ?? fail("E_NOT_FOUND", "Published Wiki page not found.", { slug: key });
+            rawPageText = store.read(page.path);
+            graph = graphContext(page, pages, aliases);
+          }
           const threshold = this.config.freshnessWarnDays ?? store.schema().freshnessWarnDays;
           const days = Math.floor(ageDays(page.data.updated, now));
           const freshness_warning = ageDays(page.data.updated, now) > threshold ? `Page updated ${days} days ago. Verify against current raw sources.` : null;
-          const rawPageText = store.read(page.path);
           const line_count = lines(rawPageText ?? serialize(page.data, page.body)).length;
           return {
             freshness_warning,
@@ -30808,7 +30896,7 @@ var Wiki = class {
             remaining_lines: Math.max(0, PAGE_LIMIT - line_count),
             frontmatter: page.data,
             markdown: page.body,
-            ...graphContext(page, pages, aliases)
+            ...graph
           };
         }
         case "wiki_trace": {
@@ -30847,7 +30935,8 @@ var Wiki = class {
         }
       }
     };
-    return pureReadTools.has(name) ? store.readable(execute) : store.locked(name === "wiki_init", execute);
+    const lockFree = pureReadTools.has(name) || name === "wiki_search" && this.config.readOnly === true;
+    return lockFree ? store.readable(execute) : store.locked(name === "wiki_init", execute);
   }
   init(input2, now) {
     const store = this.store;
@@ -31189,30 +31278,47 @@ var Wiki = class {
     });
   }
   search(input2, now) {
-    return this.withIndex((index) => {
-      const aliases = this.openAliases(index);
+    const readOnly = this.config.readOnly === true;
+    const executeSearch = (index, writable) => {
+      const aliases = this.store.aliases();
+      if (!index.ready(aliases)) {
+        if (!writable) return void 0;
+        index.rebuild(this.store, this.store.pages(), aliases, this.store.recalls());
+      }
       const recalls = this.store.recalls();
-      if (input2.scope === "raw" || input2.scope === "all") index.syncRaw(this.store);
+      const explicitRaw = input2.scope === "raw" || input2.scope === "all";
+      if (explicitRaw && writable) index.syncRaw(this.store);
       let results = index.search({ ...input2, include_raw: false }, aliases, recalls);
       if (!input2.scope && !results.length && input2.include_raw) {
-        index.syncRaw(this.store);
+        if (writable) index.syncRaw(this.store);
         results = index.search(input2, aliases, recalls);
       }
-      const fresh = /* @__PURE__ */ new Map();
-      for (const hit of results) {
-        if (hit.slug === null) continue;
-        hit.last_recalled_at = now.toISOString();
-        hit.recall_count++;
-        const update = { last_recalled_at: hit.last_recalled_at, recall_count: hit.recall_count };
-        Object.defineProperty(recalls, hit.slug, { value: update, enumerable: true, configurable: true, writable: true });
-        fresh.set(hit.slug, update);
-      }
-      if (fresh.size) {
-        this.store.writeRecalls(recalls);
-        index.updateRecalls(fresh);
+      if (!readOnly && writable) {
+        const fresh = /* @__PURE__ */ new Map();
+        for (const hit of results) {
+          if (hit.slug === null) continue;
+          hit.last_recalled_at = now.toISOString();
+          hit.recall_count++;
+          const update = { last_recalled_at: hit.last_recalled_at, recall_count: hit.recall_count };
+          Object.defineProperty(recalls, hit.slug, { value: update, enumerable: true, configurable: true, writable: true });
+          fresh.set(hit.slug, update);
+        }
+        if (fresh.size) {
+          this.store.writeRecalls(recalls);
+          index.updateRecalls(fresh);
+        }
       }
       return { engine: index.engine, results };
-    });
+    };
+    if (readOnly && existsSync2(this.store.resolve(".wiki-index.sqlite"))) {
+      try {
+        const fast = this.withIndex((index) => executeSearch(index, false), "read");
+        if (fast !== void 0) return fast;
+      } catch (error62) {
+        if (error62.code !== "ERR_SQLITE_ERROR") throw error62;
+      }
+    }
+    return this.withIndex((index) => executeSearch(index, true), readOnly ? "memory" : "write");
   }
   archive(input2, now) {
     const store = this.store;

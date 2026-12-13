@@ -80,15 +80,28 @@ export class SearchIndex {
   private readonly db: DatabaseSync;
   readonly engine: 'fts5-bm25' | 'memory-bm25';
 
-  constructor(store: Store, forceFallback = false, filename = '.wiki-index.sqlite') {
-    this.db = new DatabaseSync(store.resolve(filename));
+  constructor(store: Store, forceFallback = false, filename = '.wiki-index.sqlite', mode: 'read' | 'write' | 'memory' = 'write') {
+    const dbPath = mode === 'memory' ? ':memory:' : store.resolve(filename);
+    this.db = new DatabaseSync(dbPath, { readOnly: mode === 'read' });
     try {
+      this.db.exec('PRAGMA busy_timeout = 5000;');
+      if (mode === 'read') {
+        if (forceFallback) {
+          this.engine = 'memory-bm25';
+        } else {
+          const hasFts = this.db.prepare(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'wiki_fts' LIMIT 1",
+          ).get();
+          this.engine = hasFts ? 'fts5-bm25' : 'memory-bm25';
+        }
+        return;
+      }
       this.db.exec(`
-        PRAGMA busy_timeout = 5000;
         CREATE TABLE IF NOT EXISTS documents (
           path TEXT PRIMARY KEY, kind TEXT NOT NULL, slug TEXT, title TEXT NOT NULL, body TEXT NOT NULL,
           type TEXT, tags TEXT NOT NULL, status TEXT, last_recalled_at TEXT, recall_count INTEGER NOT NULL
         );
+        CREATE INDEX IF NOT EXISTS documents_kind_slug ON documents(kind, slug);
         CREATE TABLE IF NOT EXISTS links (
           from_slug TEXT NOT NULL, to_slug TEXT NOT NULL, PRIMARY KEY(from_slug, to_slug)
         );
@@ -134,8 +147,47 @@ export class SearchIndex {
   }
 
   ready(aliases: Record<string, string>) {
-    const previous = this.db.prepare('SELECT value FROM index_state WHERE key = ?').get('format')?.value;
-    return previous === JSON.stringify([3, this.engine, aliases]);
+    try {
+      const previous = this.db.prepare('SELECT value FROM index_state WHERE key = ?').get('format')?.value;
+      return previous === JSON.stringify([3, this.engine, aliases]);
+    } catch {
+      return false;
+    }
+  }
+
+  lookupWikiPath(slug: string): string | undefined {
+    const row = this.db.prepare(
+      "SELECT path FROM documents WHERE kind = 'wiki' AND slug = ? LIMIT 1",
+    ).get(slug) as { path?: string } | undefined;
+    return row?.path;
+  }
+
+  inboundGraph(slug: string): {
+    inbound_links: string[];
+    inbound_relations: Array<{ type: string; note?: string; source: string }>;
+  } {
+    const linkRows = this.db.prepare(`
+      SELECT l.from_slug
+      FROM links l
+      JOIN documents d ON d.kind = 'wiki' AND d.slug = l.from_slug
+      WHERE l.to_slug = ? AND l.from_slug != ? AND (d.status IS NULL OR d.status != 'proposed')
+      ORDER BY d.path
+    `).all(slug, slug) as Array<{ from_slug: string }>;
+    const relRows = this.db.prepare(`
+      SELECT r.from_slug, r.type, r.note
+      FROM relations r
+      JOIN documents d ON d.kind = 'wiki' AND d.slug = r.from_slug
+      WHERE r.to_slug = ? AND r.from_slug != ? AND (d.status IS NULL OR d.status != 'proposed')
+      ORDER BY d.path, r.ordinal
+    `).all(slug, slug) as Array<{ from_slug: string; type: string; note: string | null }>;
+    return {
+      inbound_links: linkRows.map(row => row.from_slug),
+      inbound_relations: relRows.map(row => ({
+        type: row.type,
+        ...(row.note !== null ? { note: row.note } : {}),
+        source: row.from_slug,
+      })),
+    };
   }
 
   private remove(path: string, kind: Kind) {

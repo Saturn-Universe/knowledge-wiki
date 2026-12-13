@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
@@ -9,17 +9,17 @@ import {
 } from './gates.js';
 import type { UpsertInput } from './gates.js';
 import { commitWiki, initializeGit, planGitIgnore } from './git.js';
-import { graphContext } from './graph.js';
+import { graphContext, pageEdges } from './graph.js';
 import { prepareBatches } from './intake.js';
 import { handoff, importMarkdown } from './handoff.js';
 import { lint, lintInput, lintPage } from './lint.js';
 import { auditReason, mergeInput, planMerge, planRepair, reason, repairInput } from './maintenance.js';
 import { replaceIndex, SearchIndex } from './search.js';
 import {
-  canonical, frontmatter, json, logRows, markdownLabel, PAGE_LIMIT, parseSchema, parseStaging, planIndex, planLog,
-  serialize, Store, topicMap, wikiLinks,
+  canonical, frontmatter, json, logRows, markdownLabel, PAGE_LIMIT, parsePage, parseSchema, parseStaging, planIndex,
+  planLog, serialize, Store, topicMap, wikiLinks,
 } from './store.js';
-import { ageDays, configData, date, factId, fail, lines, slug, stagingData, status, tier, validate, WikiError } from './types.js';
+import { ageDays, configData, date, directories, factId, fail, lines, slug, stagingData, status, tier, validate, WikiError } from './types.js';
 import type { Changes, Manifest, Page, PageData, Recall, WikiConfig } from './types.js';
 
 const initInput = z.strictObject({
@@ -108,12 +108,44 @@ export class Wiki {
     this.redact = createRedactor(this.config);
   }
 
-  private withIndex<T>(work: (index: SearchIndex) => T) {
-    const index = new SearchIndex(this.store, this.options.forceFallback);
+  private withIndex<T>(work: (index: SearchIndex) => T, mode: 'read' | 'write' | 'memory' = 'write') {
+    const index = new SearchIndex(this.store, this.options.forceFallback, '.wiki-index.sqlite', mode);
     try {
       this.options.onEngine?.(index.engine);
       return work(index);
     } finally { index.close(); }
+  }
+
+  private readIndexedPage(key: string, aliases: Record<string, string>) {
+    if (!existsSync(this.store.resolve('.wiki-index.sqlite'))) return undefined;
+    try {
+      return this.withIndex(index => {
+        if (!index.ready(aliases)) return undefined;
+        const pathCandidate = index.lookupWikiPath(key);
+        if (!pathCandidate) {
+          // Verify O(1) across the 4 known wiki subdirectories in case of a direct disk edit outside index.
+          for (const dir of directories) {
+            if (this.store.read(`wiki/${dir}/${key}.md`) !== undefined) return undefined;
+          }
+          fail('E_NOT_FOUND', 'Published Wiki page not found.', { slug: key });
+        }
+        const rawPageText = this.store.read(pathCandidate);
+        if (rawPageText === undefined) return undefined;
+        const page = parsePage(pathCandidate, rawPageText);
+        if (page.data.slug !== key) return undefined;
+        return {
+          page,
+          rawPageText,
+          graph: {
+            ...index.inboundGraph(key),
+            outbound_relations: pageEdges(page, aliases).relations,
+          },
+        };
+      }, 'read');
+    } catch (error) {
+      if (error instanceof WikiError) throw error;
+      return undefined;
+    }
   }
 
   private openAliases(index: SearchIndex) {
@@ -179,20 +211,31 @@ export class Wiki {
         case 'wiki_read': {
           const aliases = store.aliases();
           const key = canonical(validate(readInput, input).slug, aliases);
-          const pages = store.pages();
-          const page = pages.find(item => item.data.slug === key) ??
-            fail('E_NOT_FOUND', 'Published Wiki page not found.', { slug: key });
+          const indexed = this.readIndexedPage(key, aliases);
+          let page: Page;
+          let rawPageText: string | undefined;
+          let graph: ReturnType<typeof graphContext>;
+          if (indexed) {
+            page = indexed.page;
+            rawPageText = indexed.rawPageText;
+            graph = indexed.graph;
+          } else {
+            const pages = store.pages();
+            page = pages.find(item => item.data.slug === key) ??
+              fail('E_NOT_FOUND', 'Published Wiki page not found.', { slug: key });
+            rawPageText = store.read(page.path);
+            graph = graphContext(page, pages, aliases);
+          }
           const threshold = this.config.freshnessWarnDays ?? store.schema().freshnessWarnDays;
           const days = Math.floor(ageDays(page.data.updated, now));
           const freshness_warning = ageDays(page.data.updated, now) > threshold
             ? `Page updated ${days} days ago. Verify against current raw sources.` : null;
-          const rawPageText = store.read(page.path);
           const line_count = lines(rawPageText ?? serialize(page.data, page.body)).length;
           return {
             freshness_warning, path: page.path, line_count,
             remaining_lines: Math.max(0, PAGE_LIMIT - line_count),
             frontmatter: page.data, markdown: page.body,
-            ...graphContext(page, pages, aliases),
+            ...graph,
           };
         }
         case 'wiki_trace': {
@@ -230,7 +273,8 @@ export class Wiki {
         }
       }
     };
-    return pureReadTools.has(name) ? store.readable(execute) : store.locked(name === 'wiki_init', execute);
+    const lockFree = pureReadTools.has(name) || (name === 'wiki_search' && this.config.readOnly === true);
+    return lockFree ? store.readable(execute) : store.locked(name === 'wiki_init', execute);
   }
 
   private init(input: z.infer<typeof initInput>, now: Date) {
@@ -543,30 +587,48 @@ export class Wiki {
   }
 
   private search(input: z.infer<typeof searchInput>, now: Date) {
-    return this.withIndex(index => {
-      const aliases = this.openAliases(index);
+    const readOnly = this.config.readOnly === true;
+    const executeSearch = (index: SearchIndex, writable: boolean) => {
+      const aliases = this.store.aliases();
+      if (!index.ready(aliases)) {
+        if (!writable) return undefined;
+        index.rebuild(this.store, this.store.pages(), aliases, this.store.recalls());
+      }
       const recalls = this.store.recalls();
-      if (input.scope === 'raw' || input.scope === 'all') index.syncRaw(this.store);
+      const explicitRaw = input.scope === 'raw' || input.scope === 'all';
+      if (explicitRaw && writable) index.syncRaw(this.store);
       let results = index.search({ ...input, include_raw: false }, aliases, recalls);
       if (!input.scope && !results.length && input.include_raw) {
-        index.syncRaw(this.store);
+        if (writable) index.syncRaw(this.store);
         results = index.search(input, aliases, recalls);
       }
-      const fresh = new Map<string, Recall>();
-      for (const hit of results) {
-        if (hit.slug === null) continue;
-        hit.last_recalled_at = now.toISOString();
-        hit.recall_count++;
-        const update = { last_recalled_at: hit.last_recalled_at, recall_count: hit.recall_count };
-        Object.defineProperty(recalls, hit.slug, { value: update, enumerable: true, configurable: true, writable: true });
-        fresh.set(hit.slug, update);
-      }
-      if (fresh.size) {
-        this.store.writeRecalls(recalls);
-        index.updateRecalls(fresh);
+      if (!readOnly && writable) {
+        const fresh = new Map<string, Recall>();
+        for (const hit of results) {
+          if (hit.slug === null) continue;
+          hit.last_recalled_at = now.toISOString();
+          hit.recall_count++;
+          const update = { last_recalled_at: hit.last_recalled_at, recall_count: hit.recall_count };
+          Object.defineProperty(recalls, hit.slug, { value: update, enumerable: true, configurable: true, writable: true });
+          fresh.set(hit.slug, update);
+        }
+        if (fresh.size) {
+          this.store.writeRecalls(recalls);
+          index.updateRecalls(fresh);
+        }
       }
       return { engine: index.engine, results };
-    });
+    };
+    if (readOnly && existsSync(this.store.resolve('.wiki-index.sqlite'))) {
+      try {
+        const fast = this.withIndex(index => executeSearch(index, false), 'read');
+        if (fast !== undefined) return fast;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ERR_SQLITE_ERROR') throw error;
+      }
+    }
+    // A missing or incompatible index must not turn a lock-free read into a disk write.
+    return this.withIndex(index => executeSearch(index, true)!, readOnly ? 'memory' : 'write');
   }
 
   private archive(input: z.infer<typeof archiveInput>, now: Date) {
