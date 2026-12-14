@@ -5,7 +5,7 @@ import { pageEdges } from './graph.js';
 import { uncommittedChanges } from './git.js';
 import { byPath, canonical, INDEX_LIMIT, PAGE_LIMIT, parsePage, parseStaging } from './store.js';
 import type { Store } from './store.js';
-import { ageDays, lines, WikiError } from './types.js';
+import { ageDays, fail, lines, slug, WikiError } from './types.js';
 import type { Issue, Page, RawFile } from './types.js';
 
 function inspectIndex(store: Store, pages: Page[], report: (issue: Issue) => void) {
@@ -41,7 +41,9 @@ function inspectIndex(store: Store, pages: Page[], report: (issue: Issue) => voi
   }
 }
 
-export function lint(store: Store, now: Date, warnDays?: number) {
+export function lint(
+  store: Store, now: Date, warnDays?: number, pageSlug?: string, signal?: Pick<AbortSignal, 'throwIfAborted'>,
+) {
   const schema = store.schema();
   const aliases = store.aliases();
   const recalls = store.recalls();
@@ -49,7 +51,11 @@ export function lint(store: Store, now: Date, warnDays?: number) {
   const report = (issue: Issue) => issues.push(issue);
   const pages: Page[] = [];
   const bySlug = new Map<string, Page>();
-  for (const filename of store.pageFiles()) {
+  const files = pageSlug
+    ? [store.publishedFile(canonical(pageSlug, aliases)) ?? fail('E_NOT_FOUND', 'Published Wiki page not found.')]
+    : store.pageFiles();
+  for (const filename of files) {
+    signal?.throwIfAborted();
     const text = store.read(filename)!;
     if (lines(text).length > PAGE_LIMIT) {
       report({ code: 'page-bloat', severity: 'error', path: filename, detail: 'Page exceeds 200 lines.' });
@@ -79,7 +85,8 @@ export function lint(store: Store, now: Date, warnDays?: number) {
     bySlug.set(page.data.slug, page);
     pages.push(page);
   }
-  for (const filename of store.pageFiles('staging')) {
+  for (const filename of pageSlug ? [] : store.pageFiles('staging')) {
+    signal?.throwIfAborted();
     try {
       const { data } = parseStaging(filename, store.read(filename)!);
       const base = 'base_rev' in data ? data.base_rev : 0;
@@ -96,29 +103,38 @@ export function lint(store: Store, now: Date, warnDays?: number) {
       report({ code: 'invalid-frontmatter', severity: 'error', path: filename, detail: error.message });
     }
   }
-  const uncommitted = uncommittedChanges(store);
+  const uncommitted = pageSlug ? [] : uncommittedChanges(store);
   if (uncommitted.length) report({ code: 'uncommitted-changes', severity: 'info', path: '.',
     detail: `${uncommitted.length} controlled Wiki file(s) have uncommitted changes.` });
 
+  // Local lint checks outgoing references on disk. Inbound, catalog and global drift
+  // checks require the complete graph and are reserved for full lint.
+  function resolveTarget(key: string) {
+    if (!pageSlug || bySlug.has(key)) return bySlug.get(key);
+    try { return store.publishedPage(key); }
+    catch (error) { if (!(error instanceof WikiError)) throw error; }
+  }
   const incoming = new Set<string>();
   for (const page of pages) {
+    signal?.throwIfAborted();
     const edges = pageEdges(page, aliases);
     for (const target of edges.links) {
-      if (!bySlug.has(target)) {
+      if (!resolveTarget(target)) {
         report({ code: 'broken-link', severity: 'error', path: page.path, detail: `Missing wiki target: ${target}` });
       } else if (target !== page.data.slug) incoming.add(target);
     }
     for (const target of new Set(edges.relations.map(edge => edge.target))) {
-      const related = bySlug.get(target);
+      const related = resolveTarget(target);
       if (!related || related.data.status === 'proposed') {
         report({ code: 'broken-relation', severity: 'error', path: page.path, detail: `Missing published relation target: ${target}` });
       } else if (target !== page.data.slug) incoming.add(target);
     }
   }
-  inspectIndex(store, pages, report);
+  if (!pageSlug) inspectIndex(store, pages, report);
 
   const raw = new Map<string, RawFile | undefined>();
   const load = (filename: string) => {
+    signal?.throwIfAborted();
     if (!raw.has(filename)) {
       try { raw.set(filename, store.raw(filename)); }
       catch (error) {
@@ -141,7 +157,7 @@ export function lint(store: Store, now: Date, warnDays?: number) {
       else if (!sourceUsage.has(key)) sourceUsage.set(key, 'historical');
     }
   }
-  const manifest = store.manifest();
+  const manifest = pageSlug ? { files: [] } : store.manifest();
   const unknownDrift = new Set(manifest.files.filter(item => !sourceUsage.has(sourceKey(item)) &&
     load(item.path)?.sha256 !== item.sha256).map(sourceKey));
   if (unknownDrift.size) {
@@ -166,9 +182,10 @@ export function lint(store: Store, now: Date, warnDays?: number) {
   for (const item of manifest.files) checkSource(item);
 
   for (const page of pages) {
+    signal?.throwIfAborted();
     const { data, path: filename } = page;
     const issue = (code: string, severity: Issue['severity'], detail: string) => report({ code, severity, path: filename, detail });
-    if (!incoming.has(data.slug)) issue('orphan', 'info', 'No other published page links to this page.');
+    if (!pageSlug && !incoming.has(data.slug)) issue('orphan', 'info', 'No other published page links to this page.');
     if (data.status === 'conflict') issue('unresolved-conflict', 'warning', 'Conflicting facts still require review.');
     const sources = new Set(data.sources.map(item => item.path));
     if (data.confidence === 'low' && sources.size === 1) issue('low-confidence-single-source', 'warning', 'Low confidence with one independent source path.');
@@ -205,6 +222,7 @@ export function lint(store: Store, now: Date, warnDays?: number) {
 }
 
 export const lintInput = z.strictObject({
+  page_slug: slug.optional(),
   summary_only: z.boolean().optional(),
   limit: z.number().int().min(1).max(100).optional(),
   offset: z.number().int().nonnegative().optional(),
@@ -232,6 +250,6 @@ export function lintPage(report: ReturnType<typeof lint>, input: z.infer<typeof 
     }
   }
   const end = offset + issues.length;
-  return { checked_pages: report.checked_pages, counts: report.counts, matched: matches.length,
+  return { ...(input.page_slug ? { scope: 'page', page_slug: input.page_slug } : {}), checked_pages: report.checked_pages, counts: report.counts, matched: matches.length,
     issues, next_offset: !input.summary_only && end < matches.length ? end : null };
 }

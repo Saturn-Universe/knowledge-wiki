@@ -201,7 +201,7 @@ try {
     assert.match(verify.activeMode.prompts.instructions, /wiki_list_staging/);
     assert.match(query.activeMode.prompts.instructions, /wiki_trace/);
     assert.match(dream.activeMode.prompts.instructions, /wiki_dream_checkpoint/);
-    assert.deepEqual(build.activeMode.reasoning, { mainEffort: 'low', workerEffort: 'medium' });
+    assert.deepEqual(build.activeMode.reasoning, { mainEffort: 'low', workerEffort: 'low' });
     assert.deepEqual(verify.activeMode.reasoning, { mainEffort: 'high', workerEffort: 'high' });
     assert.deepEqual(dream.activeMode.reasoning, { mainEffort: 'high', workerEffort: 'high' });
     for (const name of dreamNewWrites) assert.ok(query.activeMode.tools.deniedTools.includes(name));

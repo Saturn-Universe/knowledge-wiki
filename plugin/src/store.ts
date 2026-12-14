@@ -96,6 +96,7 @@ export function pagePath(data: Pick<PageData, 'type' | 'slug' | 'status'>, schem
 
 export class Store {
   constructor(readonly root: string) {}
+  beforeWrite?: () => void;
 
   resolve(relative: string) {
     let current = this.root;
@@ -189,6 +190,7 @@ export class Store {
   }
 
   commit<T>(changes: Changes, updateDerived: () => T) {
+    this.beforeWrite?.();
     if (changes.size === 0) return updateDerived();
     const records = [...changes];
     for (const [file] of records) this.checkChange(file);
@@ -242,7 +244,7 @@ export class Store {
   }
 
   // Yield to Host IPC, cancellation and the lock heartbeat without releasing the writer lock.
-  async readPublishedPages(signal?: AbortSignal) {
+  async readPublishedPages(signal?: Pick<AbortSignal, 'throwIfAborted'>) {
     const pages: Page[] = [];
     let until = performance.now() + 12;
     for (const file of this.pageFiles()) {
@@ -261,6 +263,26 @@ export class Store {
       fail('E_SCHEMA_VIOLATION', `Duplicate slugs in ${layer}/.`);
     }
     return pages;
+  }
+
+  publishedFile(key: string) {
+    const matches = directories.map(dir => `wiki/${dir}/${key}.md`).filter(file => exists(this.resolve(file)));
+    if (matches.length > 1) fail('E_SCHEMA_VIOLATION', 'Duplicate slugs in wiki/.');
+    return matches[0];
+  }
+
+  publishedPage(key: string) {
+    const file = this.publishedFile(key);
+    return file ? parsePage(file, this.read(file)!) : undefined;
+  }
+
+  stagingFor(slugs: string[], aliases: Record<string, string>) {
+    const keys = new Set(slugs.map(value => canonical(value, aliases)));
+    const candidates = [...keys, ...Object.keys(aliases).filter(value => keys.has(canonical(value, aliases)))];
+    return candidates.map(key => `staging/${key}.md`).sort(byPath).flatMap(file => {
+      const text = this.read(file);
+      return text === undefined ? [] : [parseStaging(file, text)];
+    });
   }
 
   staging() {

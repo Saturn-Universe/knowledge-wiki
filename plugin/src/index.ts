@@ -1,10 +1,9 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contextProvider } from './context-provider.js';
-import { canonical } from './store.js';
+import { servingWiki, wikiExecutor } from './worker.js';
 import { errorOutcome, toolDefinition, toolSpecs, Wiki } from './tools.js';
 import type { ToolName } from './tools.js';
-import { WikiError } from './types.js';
 
 const readOnlyToolNames = new Set<ToolName>([
   'wiki_orient', 'wiki_search', 'wiki_read', 'wiki_trace', 'wiki_lint',
@@ -87,28 +86,20 @@ export default {
   sdkVersion: '0.1.3-dev.12',
   setup(api: Registrar, config: unknown = {}) {
     let lastEngine: string | undefined;
-    let wiki!: Wiki;
-    const publishStatus = (engine?: string) => {
-      if (engine) lastEngine = engine;
+    const wiki = new Wiki(api.workspaceRoot, config);
+    let counts: { published_pages: number; pending_staging: number } | undefined;
+    const publishStatus = () => {
       if (!api.reportStatus) return;
       try {
         const initialized = wiki.store.initialized();
-        const published_pages = initialized ? wiki.store.pageFiles('wiki').length : 0;
-        const pending_staging = initialized ? wiki.store.pageFiles('staging').length : 0;
         api.reportStatus({
           ...(lastEngine ? { search_engine: lastEngine } : {}),
-          wiki_root: wiki.store.root,
-          initialized,
-          published_pages,
-          pending_staging,
+          wiki_root: wiki.store.root, initialized,
+          ...(initialized ? counts : { published_pages: 0, pending_staging: 0 }),
         });
-      } catch {
-        if (lastEngine) api.reportStatus({ search_engine: lastEngine });
-      }
+      } catch { /* Status reporting is best effort. */ }
     };
-    wiki = new Wiki(api.workspaceRoot, config, {
-      onEngine: search_engine => publishStatus(search_engine),
-    });
+    const executor = wikiExecutor(api.workspaceRoot, wiki.config);
     const dreamMutatedRuns = new Set<string>();
     const dreamCheckpointedRuns = new Set<string>();
     const toolNames = (Object.keys(toolSpecs) as ToolName[]).filter(
@@ -119,42 +110,25 @@ export default {
       api.registerTool(definition, {
         async invoke(input, context) {
           try {
+            let traced: string[] | undefined;
             if (name === 'wiki_promote_staging' && wiki.config.requireVerifyTrace &&
-                api.queryToolExecutions && context.agentSessionId &&
-                input && typeof input === 'object' && typeof (input as Record<string, unknown>).slug === 'string') {
-              const requestedSlug = (input as Record<string, unknown>).slug as string;
-              if (wiki.store.initialized()) {
-                const aliases = wiki.store.aliases();
-                const targetSlug = canonical(requestedSlug, aliases);
-                const staged = wiki.store.staging().find(item => canonical(item.data.slug, aliases) === targetSlug);
-                if (staged) {
-                  const requiredSources = [...new Set(
-                    staged.data.entries.map(entry => entry.source_ref.split('#')[0]).filter(p => p.startsWith('raw/')),
-                  )];
-                  if (requiredSources.length > 0) {
-                    const settled = await collectSettledTools(api.queryToolExecutions, {
-                      agentSessionId: context.agentSessionId,
-                      ...(context.runId ? { runId: context.runId } : {}),
-                    });
-                    const traced = new Set<string>();
-                    for (const record of settled) {
-                      if (record.toolName !== 'wiki_trace' || record.result?.outcome?.status !== 'success') continue;
-                      const rawPath = extractRawPathFromTraceArgs(record.arguments);
-                      if (rawPath) traced.add(rawPath);
-                    }
-                    const missingSources = requiredSources.filter(sourcePath => !traced.has(sourcePath));
-                    if (missingSources.length > 0) {
-                      throw new WikiError(
-                        'E_VERIFY_TRACE_REQUIRED',
-                        `Trace every cited raw source with wiki_trace before promoting ${targetSlug}: ${missingSources.join(', ')}`,
-                        { slug: targetSlug, missing_sources: missingSources },
-                      );
-                    }
-                  }
-                }
-              }
+                api.queryToolExecutions && context.agentSessionId) {
+              const settled = await collectSettledTools(api.queryToolExecutions, {
+                agentSessionId: context.agentSessionId,
+                ...(context.runId ? { runId: context.runId } : {}),
+              });
+              traced = settled.filter(record => record.toolName === 'wiki_trace' &&
+                record.result?.outcome?.status === 'success')
+                .map(record => extractRawPathFromTraceArgs(record.arguments))
+                .filter((p): p is string => p !== undefined);
             }
-            const data = await wiki.run(name, input, context.signal);
+            const reportCounts = Boolean(api.reportStatus) && (!counts || definition.effects !== 'read');
+            const reply = await executor.run({ name, input, traced, reportCounts }, context.signal);
+            if ('failure' in reply) {
+              if (reply.failure.effect !== 'unknown') context.signal.throwIfAborted();
+              return reply.failure;
+            }
+            const { data, engine } = reply;
             if (context.runId) {
               if (dreamMutationToolNames.has(name)) {
                 dreamMutatedRuns.add(context.runId);
@@ -162,7 +136,11 @@ export default {
               }
               if (name === 'wiki_dream_checkpoint') dreamCheckpointedRuns.add(context.runId);
             }
-            if (definition.effects !== 'read') publishStatus();
+            if (reply.counts || (engine && engine !== lastEngine)) {
+              counts = reply.counts ?? counts;
+              lastEngine = engine ?? lastEngine;
+              publishStatus();
+            }
             return {
               effect: definition.effects === 'read' ? 'none' : 'applied',
               outcome: { status: 'success', content: [{ type: 'text', text: JSON.stringify(data) }], data },
@@ -191,9 +169,9 @@ export default {
       api.registerCompletionGuard?.('knowledge-wiki-completion-guard', async ({ runId }) => {
         if (!wiki.store.initialized()) return { kind: 'allow' };
         if (wiki.config.completionGuard === 'build') {
-          const pendingStaging = wiki.store.staging();
+          const pendingStaging = wiki.store.pageFiles('staging');
           if (pendingStaging.length > 0) {
-            const slugs = pendingStaging.map(item => item.data.slug).slice(0, 10).join(', ');
+            const slugs = pendingStaging.slice(0, 10).map(file => path.basename(file, '.md')).join(', ');
             return {
               kind: 'continue',
               reason: `Pending staging proposals remain unreviewed (${pendingStaging.length}): ${slugs}`,
@@ -235,12 +213,13 @@ export default {
     api.onDispose?.(() => {
       dreamMutatedRuns.clear();
       dreamCheckpointedRuns.clear();
+      return executor.dispose();
     });
   },
 };
 
 // Operator entry point for initialization and maintenance outside the agent Modes.
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (!servingWiki && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [name, input = '{}', config = '{}'] = process.argv.slice(2);
   try {
     if (!name || !Object.hasOwn(toolSpecs, name)) {
