@@ -20,9 +20,9 @@ var __export = (target, all) => {
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
-    for (let key of __getOwnPropNames(from))
-      if (!__hasOwnProp.call(to, key) && key !== except)
-        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    for (let key2 of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key2) && key2 !== except)
+        __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
   }
   return to;
 };
@@ -87,14 +87,14 @@ var require_polyfills = __commonJS({
       fs.fstatSync = statFixSync(fs.fstatSync);
       fs.lstatSync = statFixSync(fs.lstatSync);
       if (fs.chmod && !fs.lchmod) {
-        fs.lchmod = function(path9, mode, cb) {
+        fs.lchmod = function(path10, mode, cb) {
           if (cb) process.nextTick(cb);
         };
         fs.lchmodSync = function() {
         };
       }
       if (fs.chown && !fs.lchown) {
-        fs.lchown = function(path9, uid, gid, cb) {
+        fs.lchown = function(path10, uid, gid, cb) {
           if (cb) process.nextTick(cb);
         };
         fs.lchownSync = function() {
@@ -102,7 +102,7 @@ var require_polyfills = __commonJS({
       }
       if (platform === "win32") {
         fs.rename = typeof fs.rename !== "function" ? fs.rename : (function(fs$rename) {
-          function rename(from, to, cb) {
+          function rename2(from, to, cb) {
             var start = Date.now();
             var backoff = 0;
             fs$rename(from, to, function CB(er) {
@@ -122,8 +122,8 @@ var require_polyfills = __commonJS({
               if (cb) cb(er);
             });
           }
-          if (Object.setPrototypeOf) Object.setPrototypeOf(rename, fs$rename);
-          return rename;
+          if (Object.setPrototypeOf) Object.setPrototypeOf(rename2, fs$rename);
+          return rename2;
         })(fs.rename);
       }
       fs.read = typeof fs.read !== "function" ? fs.read : (function(fs$read) {
@@ -161,9 +161,9 @@ var require_polyfills = __commonJS({
         };
       })(fs.readSync);
       function patchLchmod(fs2) {
-        fs2.lchmod = function(path9, mode, callback) {
+        fs2.lchmod = function(path10, mode, callback) {
           fs2.open(
-            path9,
+            path10,
             constants.O_WRONLY | constants.O_SYMLINK,
             mode,
             function(err, fd) {
@@ -179,8 +179,8 @@ var require_polyfills = __commonJS({
             }
           );
         };
-        fs2.lchmodSync = function(path9, mode) {
-          var fd = fs2.openSync(path9, constants.O_WRONLY | constants.O_SYMLINK, mode);
+        fs2.lchmodSync = function(path10, mode) {
+          var fd = fs2.openSync(path10, constants.O_WRONLY | constants.O_SYMLINK, mode);
           var threw = true;
           var ret;
           try {
@@ -201,8 +201,8 @@ var require_polyfills = __commonJS({
       }
       function patchLutimes(fs2) {
         if (constants.hasOwnProperty("O_SYMLINK") && fs2.futimes) {
-          fs2.lutimes = function(path9, at, mt, cb) {
-            fs2.open(path9, constants.O_SYMLINK, function(er, fd) {
+          fs2.lutimes = function(path10, at, mt, cb) {
+            fs2.open(path10, constants.O_SYMLINK, function(er, fd) {
               if (er) {
                 if (cb) cb(er);
                 return;
@@ -214,8 +214,8 @@ var require_polyfills = __commonJS({
               });
             });
           };
-          fs2.lutimesSync = function(path9, at, mt) {
-            var fd = fs2.openSync(path9, constants.O_SYMLINK);
+          fs2.lutimesSync = function(path10, at, mt) {
+            var fd = fs2.openSync(path10, constants.O_SYMLINK);
             var ret;
             var threw = true;
             try {
@@ -333,11 +333,11 @@ var require_legacy_streams = __commonJS({
         ReadStream,
         WriteStream
       };
-      function ReadStream(path9, options) {
-        if (!(this instanceof ReadStream)) return new ReadStream(path9, options);
+      function ReadStream(path10, options) {
+        if (!(this instanceof ReadStream)) return new ReadStream(path10, options);
         Stream.call(this);
         var self = this;
-        this.path = path9;
+        this.path = path10;
         this.fd = null;
         this.readable = true;
         this.paused = false;
@@ -347,8 +347,8 @@ var require_legacy_streams = __commonJS({
         options = options || {};
         var keys = Object.keys(options);
         for (var index = 0, length = keys.length; index < length; index++) {
-          var key = keys[index];
-          this[key] = options[key];
+          var key2 = keys[index];
+          this[key2] = options[key2];
         }
         if (this.encoding) this.setEncoding(this.encoding);
         if (this.start !== void 0) {
@@ -382,10 +382,10 @@ var require_legacy_streams = __commonJS({
           self._read();
         });
       }
-      function WriteStream(path9, options) {
-        if (!(this instanceof WriteStream)) return new WriteStream(path9, options);
+      function WriteStream(path10, options) {
+        if (!(this instanceof WriteStream)) return new WriteStream(path10, options);
         Stream.call(this);
-        this.path = path9;
+        this.path = path10;
         this.fd = null;
         this.writable = true;
         this.flags = "w";
@@ -395,8 +395,8 @@ var require_legacy_streams = __commonJS({
         options = options || {};
         var keys = Object.keys(options);
         for (var index = 0, length = keys.length; index < length; index++) {
-          var key = keys[index];
-          this[key] = options[key];
+          var key2 = keys[index];
+          this[key2] = options[key2];
         }
         if (this.start !== void 0) {
           if ("number" !== typeof this.start) {
@@ -434,8 +434,8 @@ var require_clone = __commonJS({
         var copy = { __proto__: getPrototypeOf(obj) };
       else
         var copy = /* @__PURE__ */ Object.create(null);
-      Object.getOwnPropertyNames(obj).forEach(function(key) {
-        Object.defineProperty(copy, key, Object.getOwnPropertyDescriptor(obj, key));
+      Object.getOwnPropertyNames(obj).forEach(function(key2) {
+        Object.defineProperty(copy, key2, Object.getOwnPropertyDescriptor(obj, key2));
       });
       return copy;
     }
@@ -528,14 +528,14 @@ var require_graceful_fs = __commonJS({
       fs2.createWriteStream = createWriteStream;
       var fs$readFile = fs2.readFile;
       fs2.readFile = readFile;
-      function readFile(path9, options, cb) {
+      function readFile(path10, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$readFile(path9, options, cb);
-        function go$readFile(path10, options2, cb2, startTime) {
-          return fs$readFile(path10, options2, function(err) {
+        return go$readFile(path10, options, cb);
+        function go$readFile(path11, options2, cb2, startTime) {
+          return fs$readFile(path11, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$readFile, [path10, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$readFile, [path11, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -545,14 +545,14 @@ var require_graceful_fs = __commonJS({
       }
       var fs$writeFile = fs2.writeFile;
       fs2.writeFile = writeFile;
-      function writeFile(path9, data, options, cb) {
+      function writeFile(path10, data, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$writeFile(path9, data, options, cb);
-        function go$writeFile(path10, data2, options2, cb2, startTime) {
-          return fs$writeFile(path10, data2, options2, function(err) {
+        return go$writeFile(path10, data, options, cb);
+        function go$writeFile(path11, data2, options2, cb2, startTime) {
+          return fs$writeFile(path11, data2, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$writeFile, [path10, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$writeFile, [path11, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -563,14 +563,14 @@ var require_graceful_fs = __commonJS({
       var fs$appendFile = fs2.appendFile;
       if (fs$appendFile)
         fs2.appendFile = appendFile;
-      function appendFile(path9, data, options, cb) {
+      function appendFile(path10, data, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$appendFile(path9, data, options, cb);
-        function go$appendFile(path10, data2, options2, cb2, startTime) {
-          return fs$appendFile(path10, data2, options2, function(err) {
+        return go$appendFile(path10, data, options, cb);
+        function go$appendFile(path11, data2, options2, cb2, startTime) {
+          return fs$appendFile(path11, data2, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$appendFile, [path10, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$appendFile, [path11, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -580,8 +580,8 @@ var require_graceful_fs = __commonJS({
       }
       var fs$copyFile = fs2.copyFile;
       if (fs$copyFile)
-        fs2.copyFile = copyFile;
-      function copyFile(src, dest, flags, cb) {
+        fs2.copyFile = copyFile2;
+      function copyFile2(src, dest, flags, cb) {
         if (typeof flags === "function") {
           cb = flags;
           flags = 0;
@@ -599,33 +599,33 @@ var require_graceful_fs = __commonJS({
         }
       }
       var fs$readdir = fs2.readdir;
-      fs2.readdir = readdir;
+      fs2.readdir = readdir2;
       var noReaddirOptionVersions = /^v[0-5]\./;
-      function readdir(path9, options, cb) {
+      function readdir2(path10, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path10, options2, cb2, startTime) {
-          return fs$readdir(path10, fs$readdirCallback(
-            path10,
+        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path11, options2, cb2, startTime) {
+          return fs$readdir(path11, fs$readdirCallback(
+            path11,
             options2,
             cb2,
             startTime
           ));
-        } : function go$readdir2(path10, options2, cb2, startTime) {
-          return fs$readdir(path10, options2, fs$readdirCallback(
-            path10,
+        } : function go$readdir2(path11, options2, cb2, startTime) {
+          return fs$readdir(path11, options2, fs$readdirCallback(
+            path11,
             options2,
             cb2,
             startTime
           ));
         };
-        return go$readdir(path9, options, cb);
-        function fs$readdirCallback(path10, options2, cb2, startTime) {
+        return go$readdir(path10, options, cb);
+        function fs$readdirCallback(path11, options2, cb2, startTime) {
           return function(err, files) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
               enqueue([
                 go$readdir,
-                [path10, options2, cb2],
+                [path11, options2, cb2],
                 err,
                 startTime || Date.now(),
                 Date.now()
@@ -696,7 +696,7 @@ var require_graceful_fs = __commonJS({
         enumerable: true,
         configurable: true
       });
-      function ReadStream(path9, options) {
+      function ReadStream(path10, options) {
         if (this instanceof ReadStream)
           return fs$ReadStream.apply(this, arguments), this;
         else
@@ -716,7 +716,7 @@ var require_graceful_fs = __commonJS({
           }
         });
       }
-      function WriteStream(path9, options) {
+      function WriteStream(path10, options) {
         if (this instanceof WriteStream)
           return fs$WriteStream.apply(this, arguments), this;
         else
@@ -734,22 +734,22 @@ var require_graceful_fs = __commonJS({
           }
         });
       }
-      function createReadStream(path9, options) {
-        return new fs2.ReadStream(path9, options);
+      function createReadStream(path10, options) {
+        return new fs2.ReadStream(path10, options);
       }
-      function createWriteStream(path9, options) {
-        return new fs2.WriteStream(path9, options);
+      function createWriteStream(path10, options) {
+        return new fs2.WriteStream(path10, options);
       }
       var fs$open = fs2.open;
       fs2.open = open2;
-      function open2(path9, flags, mode, cb) {
+      function open2(path10, flags, mode, cb) {
         if (typeof mode === "function")
           cb = mode, mode = null;
-        return go$open(path9, flags, mode, cb);
-        function go$open(path10, flags2, mode2, cb2, startTime) {
-          return fs$open(path10, flags2, mode2, function(err, fd) {
+        return go$open(path10, flags, mode, cb);
+        function go$open(path11, flags2, mode2, cb2, startTime) {
+          return fs$open(path11, flags2, mode2, function(err, fd) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$open, [path10, flags2, mode2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$open, [path11, flags2, mode2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -966,8 +966,8 @@ var require_retry = __commonJS({
         maxTimeout: Infinity,
         randomize: false
       };
-      for (var key in options) {
-        opts[key] = options[key];
+      for (var key2 in options) {
+        opts[key2] = options[key2];
       }
       if (opts.minTimeout > opts.maxTimeout) {
         throw new Error("minTimeout is greater than maxTimeout");
@@ -997,9 +997,9 @@ var require_retry = __commonJS({
       }
       if (!methods) {
         methods = [];
-        for (var key in obj) {
-          if (typeof obj[key] === "function") {
-            methods.push(key);
+        for (var key2 in obj) {
+          if (typeof obj[key2] === "function") {
+            methods.push(key2);
           }
         }
       }
@@ -1240,11 +1240,11 @@ var require_mtime_precision = __commonJS({
     function probe(file2, fs, callback) {
       const cachedPrecision = fs[cacheSymbol];
       if (cachedPrecision) {
-        return fs.stat(file2, (err, stat) => {
+        return fs.stat(file2, (err, stat2) => {
           if (err) {
             return callback(err);
           }
-          callback(null, stat.mtime, cachedPrecision);
+          callback(null, stat2.mtime, cachedPrecision);
         });
       }
       const mtime = new Date(Math.ceil(Date.now() / 1e3) * 1e3 + 5);
@@ -1252,13 +1252,13 @@ var require_mtime_precision = __commonJS({
         if (err) {
           return callback(err);
         }
-        fs.stat(file2, (err2, stat) => {
+        fs.stat(file2, (err2, stat2) => {
           if (err2) {
             return callback(err2);
           }
-          const precision = stat.mtime.getTime() % 1e3 === 0 ? "s" : "ms";
+          const precision = stat2.mtime.getTime() % 1e3 === 0 ? "s" : "ms";
           Object.defineProperty(fs, cacheSymbol, { value: precision });
-          callback(null, stat.mtime, precision);
+          callback(null, stat2.mtime, precision);
         });
       });
     }
@@ -1278,7 +1278,7 @@ var require_mtime_precision = __commonJS({
 var require_lockfile = __commonJS({
   "node_modules/proper-lockfile/lib/lockfile.js"(exports, module) {
     "use strict";
-    var path9 = __require("path");
+    var path10 = __require("path");
     var fs = require_graceful_fs();
     var retry = require_retry2();
     var onExit = require_signal_exit();
@@ -1289,7 +1289,7 @@ var require_lockfile = __commonJS({
     }
     function resolveCanonicalPath(file2, options, callback) {
       if (!options.realpath) {
-        return callback(null, path9.resolve(file2));
+        return callback(null, path10.resolve(file2));
       }
       options.fs.realpath(file2, callback);
     }
@@ -1312,14 +1312,14 @@ var require_lockfile = __commonJS({
         if (options.stale <= 0) {
           return callback(Object.assign(new Error("Lock file is already being held"), { code: "ELOCKED", file: file2 }));
         }
-        options.fs.stat(lockfilePath, (err2, stat) => {
+        options.fs.stat(lockfilePath, (err2, stat2) => {
           if (err2) {
             if (err2.code === "ENOENT") {
               return acquireLock(file2, { ...options, stale: 0 }, callback);
             }
             return callback(err2);
           }
-          if (!isLockStale(stat, options)) {
+          if (!isLockStale(stat2, options)) {
             return callback(Object.assign(new Error("Lock file is already being held"), { code: "ELOCKED", file: file2 }));
           }
           removeLock(file2, options, (err3) => {
@@ -1331,8 +1331,8 @@ var require_lockfile = __commonJS({
         });
       });
     }
-    function isLockStale(stat, options) {
-      return stat.mtime.getTime() < Date.now() - options.stale;
+    function isLockStale(stat2, options) {
+      return stat2.mtime.getTime() < Date.now() - options.stale;
     }
     function removeLock(file2, options, callback) {
       options.fs.rmdir(getLockFile(file2, options), (err) => {
@@ -1350,7 +1350,7 @@ var require_lockfile = __commonJS({
       lock2.updateDelay = lock2.updateDelay || options.update;
       lock2.updateTimeout = setTimeout(() => {
         lock2.updateTimeout = null;
-        options.fs.stat(lock2.lockfilePath, (err, stat) => {
+        options.fs.stat(lock2.lockfilePath, (err, stat2) => {
           const isOverThreshold = lock2.lastUpdate + options.stale < Date.now();
           if (err) {
             if (err.code === "ENOENT" || isOverThreshold) {
@@ -1359,7 +1359,7 @@ var require_lockfile = __commonJS({
             lock2.updateDelay = 1e3;
             return updateLock(file2, options);
           }
-          const isMtimeOurs = lock2.mtime.getTime() === stat.mtime.getTime();
+          const isMtimeOurs = lock2.mtime.getTime() === stat2.mtime.getTime();
           if (!isMtimeOurs) {
             return setLockAsCompromised(
               file2,
@@ -1484,11 +1484,11 @@ var require_lockfile = __commonJS({
         if (err) {
           return callback(err);
         }
-        options.fs.stat(getLockFile(file3, options), (err2, stat) => {
+        options.fs.stat(getLockFile(file3, options), (err2, stat2) => {
           if (err2) {
             return err2.code === "ENOENT" ? callback(null, false) : callback(err2);
           }
-          return callback(null, !isLockStale(stat, options));
+          return callback(null, !isLockStale(stat2, options));
         });
       });
     }
@@ -1689,17 +1689,17 @@ var require_visit = __commonJS({
     visit2.BREAK = BREAK;
     visit2.SKIP = SKIP;
     visit2.REMOVE = REMOVE;
-    function visit_(key, node2, visitor, path9) {
-      const ctrl = callVisitor(key, node2, visitor, path9);
+    function visit_(key2, node2, visitor, path10) {
+      const ctrl = callVisitor(key2, node2, visitor, path10);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path9, ctrl);
-        return visit_(key, ctrl, visitor, path9);
+        replaceNode(key2, path10, ctrl);
+        return visit_(key2, ctrl, visitor, path10);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node2)) {
-          path9 = Object.freeze(path9.concat(node2));
+          path10 = Object.freeze(path10.concat(node2));
           for (let i = 0; i < node2.items.length; ++i) {
-            const ci = visit_(i, node2.items[i], visitor, path9);
+            const ci = visit_(i, node2.items[i], visitor, path10);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -1710,13 +1710,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node2)) {
-          path9 = Object.freeze(path9.concat(node2));
-          const ck = visit_("key", node2.key, visitor, path9);
+          path10 = Object.freeze(path10.concat(node2));
+          const ck = visit_("key", node2.key, visitor, path10);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node2.key = null;
-          const cv = visit_("value", node2.value, visitor, path9);
+          const cv = visit_("value", node2.value, visitor, path10);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -1737,17 +1737,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node2, visitor, path9) {
-      const ctrl = await callVisitor(key, node2, visitor, path9);
+    async function visitAsync_(key2, node2, visitor, path10) {
+      const ctrl = await callVisitor(key2, node2, visitor, path10);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path9, ctrl);
-        return visitAsync_(key, ctrl, visitor, path9);
+        replaceNode(key2, path10, ctrl);
+        return visitAsync_(key2, ctrl, visitor, path10);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node2)) {
-          path9 = Object.freeze(path9.concat(node2));
+          path10 = Object.freeze(path10.concat(node2));
           for (let i = 0; i < node2.items.length; ++i) {
-            const ci = await visitAsync_(i, node2.items[i], visitor, path9);
+            const ci = await visitAsync_(i, node2.items[i], visitor, path10);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -1758,13 +1758,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node2)) {
-          path9 = Object.freeze(path9.concat(node2));
-          const ck = await visitAsync_("key", node2.key, visitor, path9);
+          path10 = Object.freeze(path10.concat(node2));
+          const ck = await visitAsync_("key", node2.key, visitor, path10);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node2.key = null;
-          const cv = await visitAsync_("value", node2.value, visitor, path9);
+          const cv = await visitAsync_("value", node2.value, visitor, path10);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -1791,27 +1791,27 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node2, visitor, path9) {
+    function callVisitor(key2, node2, visitor, path10) {
       if (typeof visitor === "function")
-        return visitor(key, node2, path9);
+        return visitor(key2, node2, path10);
       if (identity.isMap(node2))
-        return visitor.Map?.(key, node2, path9);
+        return visitor.Map?.(key2, node2, path10);
       if (identity.isSeq(node2))
-        return visitor.Seq?.(key, node2, path9);
+        return visitor.Seq?.(key2, node2, path10);
       if (identity.isPair(node2))
-        return visitor.Pair?.(key, node2, path9);
+        return visitor.Pair?.(key2, node2, path10);
       if (identity.isScalar(node2))
-        return visitor.Scalar?.(key, node2, path9);
+        return visitor.Scalar?.(key2, node2, path10);
       if (identity.isAlias(node2))
-        return visitor.Alias?.(key, node2, path9);
+        return visitor.Alias?.(key2, node2, path10);
       return void 0;
     }
-    function replaceNode(key, path9, node2) {
-      const parent = path9[path9.length - 1];
+    function replaceNode(key2, path10, node2) {
+      const parent = path10[path10.length - 1];
       if (identity.isCollection(parent)) {
-        parent.items[key] = node2;
+        parent.items[key2] = node2;
       } else if (identity.isPair(parent)) {
-        if (key === "key")
+        if (key2 === "key")
           parent.key = node2;
         else
           parent.value = node2;
@@ -2072,7 +2072,7 @@ var require_anchors = __commonJS({
 var require_applyReviver = __commonJS({
   "node_modules/yaml/dist/doc/applyReviver.js"(exports) {
     "use strict";
-    function applyReviver(reviver, obj, key, val) {
+    function applyReviver(reviver, obj, key2, val) {
       if (val && typeof val === "object") {
         if (Array.isArray(val)) {
           for (let i = 0, len = val.length; i < len; ++i) {
@@ -2112,7 +2112,7 @@ var require_applyReviver = __commonJS({
           }
         }
       }
-      return reviver.call(obj, key, val);
+      return reviver.call(obj, key2, val);
     }
     exports.applyReviver = applyReviver;
   }
@@ -2419,10 +2419,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path9, value) {
+    function collectionFromPath(schema, path10, value) {
       let v = value;
-      for (let i = path9.length - 1; i >= 0; --i) {
-        const k = path9[i];
+      for (let i = path10.length - 1; i >= 0; --i) {
+        const k = path10[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -2441,7 +2441,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path9) => path9 == null || typeof path9 === "object" && !!path9[Symbol.iterator]().next().done;
+    var isEmptyPath = (path10) => path10 == null || typeof path10 === "object" && !!path10[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -2471,42 +2471,42 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path9, value) {
-        if (isEmptyPath(path9))
+      addIn(path10, value) {
+        if (isEmptyPath(path10))
           this.add(value);
         else {
-          const [key, ...rest] = path9;
-          const node2 = this.get(key, true);
+          const [key2, ...rest] = path10;
+          const node2 = this.get(key2, true);
           if (identity.isCollection(node2))
             node2.addIn(rest, value);
           else if (node2 === void 0 && this.schema)
-            this.set(key, collectionFromPath(this.schema, rest, value));
+            this.set(key2, collectionFromPath(this.schema, rest, value));
           else
-            throw new Error(`Expected YAML collection at ${key}. Remaining path: ${rest}`);
+            throw new Error(`Expected YAML collection at ${key2}. Remaining path: ${rest}`);
         }
       }
       /**
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path9) {
-        const [key, ...rest] = path9;
+      deleteIn(path10) {
+        const [key2, ...rest] = path10;
         if (rest.length === 0)
-          return this.delete(key);
-        const node2 = this.get(key, true);
+          return this.delete(key2);
+        const node2 = this.get(key2, true);
         if (identity.isCollection(node2))
           return node2.deleteIn(rest);
         else
-          throw new Error(`Expected YAML collection at ${key}. Remaining path: ${rest}`);
+          throw new Error(`Expected YAML collection at ${key2}. Remaining path: ${rest}`);
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path9, keepScalar) {
-        const [key, ...rest] = path9;
-        const node2 = this.get(key, true);
+      getIn(path10, keepScalar) {
+        const [key2, ...rest] = path10;
+        const node2 = this.get(key2, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node2) ? node2.value : node2;
         else
@@ -2523,29 +2523,29 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path9) {
-        const [key, ...rest] = path9;
+      hasIn(path10) {
+        const [key2, ...rest] = path10;
         if (rest.length === 0)
-          return this.has(key);
-        const node2 = this.get(key, true);
+          return this.has(key2);
+        const node2 = this.get(key2, true);
         return identity.isCollection(node2) ? node2.hasIn(rest) : false;
       }
       /**
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path9, value) {
-        const [key, ...rest] = path9;
+      setIn(path10, value) {
+        const [key2, ...rest] = path10;
         if (rest.length === 0) {
-          this.set(key, value);
+          this.set(key2, value);
         } else {
-          const node2 = this.get(key, true);
+          const node2 = this.get(key2, true);
           if (identity.isCollection(node2))
             node2.setIn(rest, value);
           else if (node2 === void 0 && this.schema)
-            this.set(key, collectionFromPath(this.schema, rest, value));
+            this.set(key2, collectionFromPath(this.schema, rest, value));
           else
-            throw new Error(`Expected YAML collection at ${key}. Remaining path: ${rest}`);
+            throw new Error(`Expected YAML collection at ${key2}. Remaining path: ${rest}`);
         }
       }
     };
@@ -3123,19 +3123,19 @@ var require_stringifyPair = __commonJS({
     var Scalar = require_Scalar();
     var stringify2 = require_stringify();
     var stringifyComment = require_stringifyComment();
-    function stringifyPair({ key, value }, ctx, onComment, onChompKeep) {
+    function stringifyPair({ key: key2, value }, ctx, onComment, onChompKeep) {
       const { allNullValues, doc, indent, indentStep, options: { commentString, indentSeq, simpleKeys } } = ctx;
-      let keyComment = identity.isNode(key) && key.comment || null;
+      let keyComment = identity.isNode(key2) && key2.comment || null;
       if (simpleKeys) {
         if (keyComment) {
           throw new Error("With simple keys, key nodes cannot have comments");
         }
-        if (identity.isCollection(key) || !identity.isNode(key) && typeof key === "object") {
+        if (identity.isCollection(key2) || !identity.isNode(key2) && typeof key2 === "object") {
           const msg = "With simple keys, collection cannot be used as a key value";
           throw new Error(msg);
         }
       }
-      let explicitKey = !simpleKeys && (!key || keyComment && value == null && !ctx.inFlow || identity.isCollection(key) || (identity.isScalar(key) ? key.type === Scalar.Scalar.BLOCK_FOLDED || key.type === Scalar.Scalar.BLOCK_LITERAL : typeof key === "object"));
+      let explicitKey = !simpleKeys && (!key2 || keyComment && value == null && !ctx.inFlow || identity.isCollection(key2) || (identity.isScalar(key2) ? key2.type === Scalar.Scalar.BLOCK_FOLDED || key2.type === Scalar.Scalar.BLOCK_LITERAL : typeof key2 === "object"));
       ctx = Object.assign({}, ctx, {
         allNullValues: false,
         implicitKey: !explicitKey && (simpleKeys || !allNullValues),
@@ -3143,7 +3143,7 @@ var require_stringifyPair = __commonJS({
       });
       let keyCommentDone = false;
       let chompKeep = false;
-      let str = stringify2.stringify(key, ctx, () => keyCommentDone = true, () => chompKeep = true);
+      let str = stringify2.stringify(key2, ctx, () => keyCommentDone = true, () => chompKeep = true);
       if (!explicitKey && !ctx.inFlow && str.length > 1024) {
         if (simpleKeys)
           throw new Error("With simple keys, single line scalar must not span more than 1024 characters");
@@ -3287,7 +3287,7 @@ var require_merge = __commonJS({
       }),
       stringify: () => MERGE_KEY
     };
-    var isMergeKey = (ctx, key) => (merge2.identify(key) || identity.isScalar(key) && (!key.type || key.type === Scalar.Scalar.PLAIN) && merge2.identify(key.value)) && ctx?.doc.schema.tags.some((tag) => tag.tag === merge2.tag && tag.default);
+    var isMergeKey = (ctx, key2) => (merge2.identify(key2) || identity.isScalar(key2) && (!key2.type || key2.type === Scalar.Scalar.PLAIN) && merge2.identify(key2.value)) && ctx?.doc.schema.tags.some((tag) => tag.tag === merge2.tag && tag.default);
     function addMergeToJSMap(ctx, map2, value) {
       const source2 = resolveAliasValue(ctx, value);
       if (identity.isSeq(source2))
@@ -3304,14 +3304,14 @@ var require_merge = __commonJS({
       if (!identity.isMap(source2))
         throw new Error("Merge sources must be maps or map aliases");
       const srcMap = source2.toJSON(null, ctx, Map);
-      for (const [key, value2] of srcMap) {
+      for (const [key2, value2] of srcMap) {
         if (map2 instanceof Map) {
-          if (!map2.has(key))
-            map2.set(key, value2);
+          if (!map2.has(key2))
+            map2.set(key2, value2);
         } else if (map2 instanceof Set) {
-          map2.add(key);
-        } else if (!Object.prototype.hasOwnProperty.call(map2, key)) {
-          Object.defineProperty(map2, key, {
+          map2.add(key2);
+        } else if (!Object.prototype.hasOwnProperty.call(map2, key2)) {
+          Object.defineProperty(map2, key2, {
             value: value2,
             writable: true,
             enumerable: true,
@@ -3339,19 +3339,19 @@ var require_addPairToJSMap = __commonJS({
     var stringify2 = require_stringify();
     var identity = require_identity();
     var toJS = require_toJS();
-    function addPairToJSMap(ctx, map2, { key, value }) {
-      if (identity.isNode(key) && key.addToJSMap)
-        key.addToJSMap(ctx, map2, value);
-      else if (merge2.isMergeKey(ctx, key))
+    function addPairToJSMap(ctx, map2, { key: key2, value }) {
+      if (identity.isNode(key2) && key2.addToJSMap)
+        key2.addToJSMap(ctx, map2, value);
+      else if (merge2.isMergeKey(ctx, key2))
         merge2.addMergeToJSMap(ctx, map2, value);
       else {
-        const jsKey = toJS.toJS(key, "", ctx);
+        const jsKey = toJS.toJS(key2, "", ctx);
         if (map2 instanceof Map) {
           map2.set(jsKey, toJS.toJS(value, jsKey, ctx));
         } else if (map2 instanceof Set) {
           map2.add(jsKey);
         } else {
-          const stringKey = stringifyKey(key, jsKey, ctx);
+          const stringKey = stringifyKey(key2, jsKey, ctx);
           const jsValue = toJS.toJS(value, stringKey, ctx);
           if (stringKey in map2)
             Object.defineProperty(map2, stringKey, {
@@ -3366,19 +3366,19 @@ var require_addPairToJSMap = __commonJS({
       }
       return map2;
     }
-    function stringifyKey(key, jsKey, ctx) {
+    function stringifyKey(key2, jsKey, ctx) {
       if (jsKey === null)
         return "";
       if (typeof jsKey !== "object")
         return String(jsKey);
-      if (identity.isNode(key) && ctx?.doc) {
+      if (identity.isNode(key2) && ctx?.doc) {
         const strCtx = stringify2.createStringifyContext(ctx.doc, {});
         strCtx.anchors = /* @__PURE__ */ new Set();
         for (const node2 of ctx.anchors.keys())
           strCtx.anchors.add(node2.anchor);
         strCtx.inFlow = true;
         strCtx.inStringifyKey = true;
-        const strKey = key.toString(strCtx);
+        const strKey = key2.toString(strCtx);
         if (!ctx.mapKeyWarned) {
           let jsonStr = JSON.stringify(strKey);
           if (jsonStr.length > 40)
@@ -3402,24 +3402,24 @@ var require_Pair = __commonJS({
     var stringifyPair = require_stringifyPair();
     var addPairToJSMap = require_addPairToJSMap();
     var identity = require_identity();
-    function createPair(key, value, ctx) {
-      const k = createNode.createNode(key, void 0, ctx);
+    function createPair(key2, value, ctx) {
+      const k = createNode.createNode(key2, void 0, ctx);
       const v = createNode.createNode(value, void 0, ctx);
       return new Pair(k, v);
     }
     var Pair = class _Pair {
-      constructor(key, value = null) {
+      constructor(key2, value = null) {
         Object.defineProperty(this, identity.NODE_TYPE, { value: identity.PAIR });
-        this.key = key;
+        this.key = key2;
         this.value = value;
       }
       clone(schema) {
-        let { key, value } = this;
-        if (identity.isNode(key))
-          key = key.clone(schema);
+        let { key: key2, value } = this;
+        if (identity.isNode(key2))
+          key2 = key2.clone(schema);
         if (identity.isNode(value))
           value = value.clone(schema);
-        return new _Pair(key, value);
+        return new _Pair(key2, value);
       }
       toJSON(_, ctx) {
         const pair = ctx?.mapAsMap ? /* @__PURE__ */ new Map() : {};
@@ -3595,11 +3595,11 @@ var require_YAMLMap = __commonJS({
     var identity = require_identity();
     var Pair = require_Pair();
     var Scalar = require_Scalar();
-    function findPair(items, key) {
-      const k = identity.isScalar(key) ? key.value : key;
+    function findPair(items, key2) {
+      const k = identity.isScalar(key2) ? key2.value : key2;
       for (const it of items) {
         if (identity.isPair(it)) {
-          if (it.key === key || it.key === k)
+          if (it.key === key2 || it.key === k)
             return it;
           if (identity.isScalar(it.key) && it.key.value === k)
             return it;
@@ -3622,20 +3622,20 @@ var require_YAMLMap = __commonJS({
       static from(schema, obj, ctx) {
         const { keepUndefined, replacer } = ctx;
         const map2 = new this(schema);
-        const add = (key, value) => {
+        const add = (key2, value) => {
           if (typeof replacer === "function")
-            value = replacer.call(obj, key, value);
-          else if (Array.isArray(replacer) && !replacer.includes(key))
+            value = replacer.call(obj, key2, value);
+          else if (Array.isArray(replacer) && !replacer.includes(key2))
             return;
           if (value !== void 0 || keepUndefined)
-            map2.items.push(Pair.createPair(key, value, ctx));
+            map2.items.push(Pair.createPair(key2, value, ctx));
         };
         if (obj instanceof Map) {
-          for (const [key, value] of obj)
-            add(key, value);
+          for (const [key2, value] of obj)
+            add(key2, value);
         } else if (obj && typeof obj === "object") {
-          for (const key of Object.keys(obj))
-            add(key, obj[key]);
+          for (const key2 of Object.keys(obj))
+            add(key2, obj[key2]);
         }
         if (typeof schema.sortMapEntries === "function") {
           map2.items.sort(schema.sortMapEntries);
@@ -3675,23 +3675,23 @@ var require_YAMLMap = __commonJS({
           this.items.push(_pair);
         }
       }
-      delete(key) {
-        const it = findPair(this.items, key);
+      delete(key2) {
+        const it = findPair(this.items, key2);
         if (!it)
           return false;
         const del = this.items.splice(this.items.indexOf(it), 1);
         return del.length > 0;
       }
-      get(key, keepScalar) {
-        const it = findPair(this.items, key);
+      get(key2, keepScalar) {
+        const it = findPair(this.items, key2);
         const node2 = it?.value;
         return (!keepScalar && identity.isScalar(node2) ? node2.value : node2) ?? void 0;
       }
-      has(key) {
-        return !!findPair(this.items, key);
+      has(key2) {
+        return !!findPair(this.items, key2);
       }
-      set(key, value) {
-        this.add(new Pair.Pair(key, value), true);
+      set(key2, value) {
+        this.add(new Pair.Pair(key2, value), true);
       }
       /**
        * @param ctx - Conversion context, originally set in Document#toJS()
@@ -3780,15 +3780,15 @@ var require_YAMLSeq = __commonJS({
        *
        * @returns `true` if the item was found and removed.
        */
-      delete(key) {
-        const idx = asItemIndex(key);
+      delete(key2) {
+        const idx = asItemIndex(key2);
         if (typeof idx !== "number")
           return false;
         const del = this.items.splice(idx, 1);
         return del.length > 0;
       }
-      get(key, keepScalar) {
-        const idx = asItemIndex(key);
+      get(key2, keepScalar) {
+        const idx = asItemIndex(key2);
         if (typeof idx !== "number")
           return void 0;
         const it = this.items[idx];
@@ -3800,8 +3800,8 @@ var require_YAMLSeq = __commonJS({
        * `key` must contain a representation of an integer for this to succeed.
        * It may be wrapped in a `Scalar`.
        */
-      has(key) {
-        const idx = asItemIndex(key);
+      has(key2) {
+        const idx = asItemIndex(key2);
         return typeof idx === "number" && idx < this.items.length;
       }
       /**
@@ -3811,10 +3811,10 @@ var require_YAMLSeq = __commonJS({
        * If `key` does not contain a representation of an integer, this will throw.
        * It may be wrapped in a `Scalar`.
        */
-      set(key, value) {
-        const idx = asItemIndex(key);
+      set(key2, value) {
+        const idx = asItemIndex(key2);
         if (typeof idx !== "number")
-          throw new Error(`Expected a valid index, not ${key}.`);
+          throw new Error(`Expected a valid index, not ${key2}.`);
         const prev = this.items[idx];
         if (identity.isScalar(prev) && Scalar.isScalarValue(value))
           prev.value = value;
@@ -3848,8 +3848,8 @@ var require_YAMLSeq = __commonJS({
           let i = 0;
           for (let it of obj) {
             if (typeof replacer === "function") {
-              const key = obj instanceof Set ? it : String(i++);
-              it = replacer.call(obj, key, it);
+              const key2 = obj instanceof Set ? it : String(i++);
+              it = replacer.call(obj, key2, it);
             }
             seq.items.push(createNode.createNode(it, void 0, ctx));
           }
@@ -3857,8 +3857,8 @@ var require_YAMLSeq = __commonJS({
         return seq;
       }
     };
-    function asItemIndex(key) {
-      let idx = identity.isScalar(key) ? key.value : key;
+    function asItemIndex(key2) {
+      let idx = identity.isScalar(key2) ? key2.value : key2;
       if (idx && typeof idx === "string")
         idx = Number(idx);
       return typeof idx === "number" && Number.isInteger(idx) && idx >= 0 ? idx : null;
@@ -4272,25 +4272,25 @@ ${cn.comment}` : item.comment;
         for (let it of iterable) {
           if (typeof replacer === "function")
             it = replacer.call(iterable, String(i++), it);
-          let key, value;
+          let key2, value;
           if (Array.isArray(it)) {
             if (it.length === 2) {
-              key = it[0];
+              key2 = it[0];
               value = it[1];
             } else
               throw new TypeError(`Expected [key, value] tuple: ${it}`);
           } else if (it && it instanceof Object) {
             const keys = Object.keys(it);
             if (keys.length === 1) {
-              key = keys[0];
-              value = it[key];
+              key2 = keys[0];
+              value = it[key2];
             } else {
               throw new TypeError(`Expected tuple with one key, not ${keys.length} keys`);
             }
           } else {
-            key = it;
+            key2 = it;
           }
-          pairs2.items.push(Pair.createPair(key, value, ctx));
+          pairs2.items.push(Pair.createPair(key2, value, ctx));
         }
       return pairs2;
     }
@@ -4337,16 +4337,16 @@ var require_omap = __commonJS({
         if (ctx?.onCreate)
           ctx.onCreate(map2);
         for (const pair of this.items) {
-          let key, value;
+          let key2, value;
           if (identity.isPair(pair)) {
-            key = toJS.toJS(pair.key, "", ctx);
-            value = toJS.toJS(pair.value, key, ctx);
+            key2 = toJS.toJS(pair.key, "", ctx);
+            value = toJS.toJS(pair.value, key2, ctx);
           } else {
-            key = toJS.toJS(pair, "", ctx);
+            key2 = toJS.toJS(pair, "", ctx);
           }
-          if (map2.has(key))
+          if (map2.has(key2))
             throw new Error("Ordered maps must not include duplicate keys");
-          map2.set(key, value);
+          map2.set(key2, value);
         }
         return map2;
       }
@@ -4367,12 +4367,12 @@ var require_omap = __commonJS({
       resolve(seq, onError) {
         const pairs$1 = pairs.resolvePairs(seq, onError);
         const seenKeys = [];
-        for (const { key } of pairs$1.items) {
-          if (identity.isScalar(key)) {
-            if (seenKeys.includes(key.value)) {
-              onError(`Ordered maps must not include duplicate keys: ${key.value}`);
+        for (const { key: key2 } of pairs$1.items) {
+          if (identity.isScalar(key2)) {
+            if (seenKeys.includes(key2.value)) {
+              onError(`Ordered maps must not include duplicate keys: ${key2.value}`);
             } else {
-              seenKeys.push(key.value);
+              seenKeys.push(key2.value);
             }
           }
         }
@@ -4557,14 +4557,14 @@ var require_set = __commonJS({
         super(schema);
         this.tag = _YAMLSet.tag;
       }
-      add(key) {
+      add(key2) {
         let pair;
-        if (identity.isPair(key))
-          pair = key;
-        else if (key && typeof key === "object" && "key" in key && "value" in key && key.value === null)
-          pair = new Pair.Pair(key.key, null);
+        if (identity.isPair(key2))
+          pair = key2;
+        else if (key2 && typeof key2 === "object" && "key" in key2 && "value" in key2 && key2.value === null)
+          pair = new Pair.Pair(key2.key, null);
         else
-          pair = new Pair.Pair(key, null);
+          pair = new Pair.Pair(key2, null);
         const prev = YAMLMap.findPair(this.items, pair.key);
         if (!prev)
           this.items.push(pair);
@@ -4573,18 +4573,18 @@ var require_set = __commonJS({
        * If `keepPair` is `true`, returns the Pair matching `key`.
        * Otherwise, returns the value of that Pair's key.
        */
-      get(key, keepPair) {
-        const pair = YAMLMap.findPair(this.items, key);
+      get(key2, keepPair) {
+        const pair = YAMLMap.findPair(this.items, key2);
         return !keepPair && identity.isPair(pair) ? identity.isScalar(pair.key) ? pair.key.value : pair.key : pair;
       }
-      set(key, value) {
+      set(key2, value) {
         if (typeof value !== "boolean")
           throw new Error(`Expected boolean value for set(key, value) in a YAML set, not ${typeof value}`);
-        const prev = YAMLMap.findPair(this.items, key);
+        const prev = YAMLMap.findPair(this.items, key2);
         if (prev && !value) {
           this.items.splice(this.items.indexOf(prev), 1);
         } else if (!prev && value) {
-          this.items.push(new Pair.Pair(key));
+          this.items.push(new Pair.Pair(key2));
         }
       }
       toJSON(_, ctx) {
@@ -4831,7 +4831,7 @@ var require_tags = __commonJS({
         if (Array.isArray(customTags))
           tags = [];
         else {
-          const keys = Array.from(schemas.keys()).filter((key) => key !== "yaml11").map((key) => JSON.stringify(key)).join(", ");
+          const keys = Array.from(schemas.keys()).filter((key2) => key2 !== "yaml11").map((key2) => JSON.stringify(key2)).join(", ");
           throw new Error(`Unknown schema "${schemaName}"; use one of ${keys} or define customTags array`);
         }
       }
@@ -4847,7 +4847,7 @@ var require_tags = __commonJS({
         const tagObj = typeof tag === "string" ? tagsByName[tag] : tag;
         if (!tagObj) {
           const tagName = JSON.stringify(tag);
-          const keys = Object.keys(tagsByName).map((key) => JSON.stringify(key)).join(", ");
+          const keys = Object.keys(tagsByName).map((key2) => JSON.stringify(key2)).join(", ");
           throw new Error(`Unknown custom tag ${tagName}; use one of ${keys}`);
         }
         if (!tags2.includes(tagObj))
@@ -5050,9 +5050,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path9, value) {
+      addIn(path10, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path9, value);
+          this.contents.addIn(path10, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -5111,8 +5111,8 @@ var require_Document = __commonJS({
        * Convert a key and a value into a `Pair` using the current schema,
        * recursively wrapping all values as `Scalar` or `Collection` nodes.
        */
-      createPair(key, value, options = {}) {
-        const k = this.createNode(key, null, options);
+      createPair(key2, value, options = {}) {
+        const k = this.createNode(key2, null, options);
         const v = this.createNode(value, null, options);
         return new Pair.Pair(k, v);
       }
@@ -5120,76 +5120,76 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      delete(key) {
-        return assertCollection(this.contents) ? this.contents.delete(key) : false;
+      delete(key2) {
+        return assertCollection(this.contents) ? this.contents.delete(key2) : false;
       }
       /**
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path9) {
-        if (Collection.isEmptyPath(path9)) {
+      deleteIn(path10) {
+        if (Collection.isEmptyPath(path10)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path9) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path10) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      get(key, keepScalar) {
-        return identity.isCollection(this.contents) ? this.contents.get(key, keepScalar) : void 0;
+      get(key2, keepScalar) {
+        return identity.isCollection(this.contents) ? this.contents.get(key2, keepScalar) : void 0;
       }
       /**
        * Returns item at `path`, or `undefined` if not found. By default unwraps
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path9, keepScalar) {
-        if (Collection.isEmptyPath(path9))
+      getIn(path10, keepScalar) {
+        if (Collection.isEmptyPath(path10))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path9, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path10, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
        */
-      has(key) {
-        return identity.isCollection(this.contents) ? this.contents.has(key) : false;
+      has(key2) {
+        return identity.isCollection(this.contents) ? this.contents.has(key2) : false;
       }
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path9) {
-        if (Collection.isEmptyPath(path9))
+      hasIn(path10) {
+        if (Collection.isEmptyPath(path10))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path9) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path10) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      set(key, value) {
+      set(key2, value) {
         if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, [key], value);
+          this.contents = Collection.collectionFromPath(this.schema, [key2], value);
         } else if (assertCollection(this.contents)) {
-          this.contents.set(key, value);
+          this.contents.set(key2, value);
         }
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path9, value) {
-        if (Collection.isEmptyPath(path9)) {
+      setIn(path10, value) {
+        if (Collection.isEmptyPath(path10)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path9), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path10), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path9, value);
+          this.contents.setIn(path10, value);
         }
       }
       /**
@@ -5484,24 +5484,24 @@ var require_resolve_props = __commonJS({
 var require_util_contains_newline = __commonJS({
   "node_modules/yaml/dist/compose/util-contains-newline.js"(exports) {
     "use strict";
-    function containsNewline(key) {
-      if (!key)
+    function containsNewline(key2) {
+      if (!key2)
         return null;
-      switch (key.type) {
+      switch (key2.type) {
         case "alias":
         case "scalar":
         case "double-quoted-scalar":
         case "single-quoted-scalar":
-          if (key.source.includes("\n"))
+          if (key2.source.includes("\n"))
             return true;
-          if (key.end) {
-            for (const st of key.end)
+          if (key2.end) {
+            for (const st of key2.end)
               if (st.type === "newline")
                 return true;
           }
           return false;
         case "flow-collection":
-          for (const it of key.items) {
+          for (const it of key2.items) {
             for (const st of it.start)
               if (st.type === "newline")
                 return true;
@@ -5575,10 +5575,10 @@ var require_resolve_block_map = __commonJS({
       let offset = bm.offset;
       let commentEnd = null;
       for (const collItem of bm.items) {
-        const { start, key, sep, value } = collItem;
+        const { start, key: key2, sep, value } = collItem;
         const keyProps = resolveProps.resolveProps(start, {
           indicator: "explicit-key-ind",
-          next: key ?? sep?.[0],
+          next: key2 ?? sep?.[0],
           offset,
           onError,
           parentIndent: bm.indent,
@@ -5586,10 +5586,10 @@ var require_resolve_block_map = __commonJS({
         });
         const implicitKey = !keyProps.found;
         if (implicitKey) {
-          if (key) {
-            if (key.type === "block-seq")
+          if (key2) {
+            if (key2.type === "block-seq")
               onError(offset, "BLOCK_AS_IMPLICIT_KEY", "A block sequence may not be used as an implicit map key");
-            else if ("indent" in key && key.indent !== bm.indent)
+            else if ("indent" in key2 && key2.indent !== bm.indent)
               onError(offset, "BAD_INDENT", startColMsg);
           }
           if (!keyProps.anchor && !keyProps.tag && !sep) {
@@ -5602,17 +5602,17 @@ var require_resolve_block_map = __commonJS({
             }
             continue;
           }
-          if (keyProps.newlineAfterProp || utilContainsNewline.containsNewline(key)) {
-            onError(key ?? start[start.length - 1], "MULTILINE_IMPLICIT_KEY", "Implicit keys need to be on a single line");
+          if (keyProps.newlineAfterProp || utilContainsNewline.containsNewline(key2)) {
+            onError(key2 ?? start[start.length - 1], "MULTILINE_IMPLICIT_KEY", "Implicit keys need to be on a single line");
           }
         } else if (keyProps.found?.indent !== bm.indent) {
           onError(offset, "BAD_INDENT", startColMsg);
         }
         ctx.atKey = true;
         const keyStart = keyProps.end;
-        const keyNode = key ? composeNode(ctx, key, keyProps, onError) : composeEmptyNode(ctx, keyStart, start, null, keyProps, onError);
+        const keyNode = key2 ? composeNode(ctx, key2, keyProps, onError) : composeEmptyNode(ctx, keyStart, start, null, keyProps, onError);
         if (ctx.schema.compat)
-          utilFlowIndentCheck.flowIndentCheck(bm.indent, key, onError);
+          utilFlowIndentCheck.flowIndentCheck(bm.indent, key2, onError);
         ctx.atKey = false;
         if (utilMapIncludes.mapIncludes(ctx, map2.items, keyNode))
           onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
@@ -5622,7 +5622,7 @@ var require_resolve_block_map = __commonJS({
           offset: keyNode.range[2],
           onError,
           parentIndent: bm.indent,
-          startOnNewline: !key || key.type === "block-scalar"
+          startOnNewline: !key2 || key2.type === "block-scalar"
         });
         offset = valueProps.end;
         if (valueProps.found) {
@@ -5786,11 +5786,11 @@ var require_resolve_flow_collection = __commonJS({
       let offset = fc.offset + fc.start.source.length;
       for (let i = 0; i < fc.items.length; ++i) {
         const collItem = fc.items[i];
-        const { start, key, sep, value } = collItem;
+        const { start, key: key2, sep, value } = collItem;
         const props = resolveProps.resolveProps(start, {
           flow: fcName,
           indicator: "explicit-key-ind",
-          next: key ?? sep?.[0],
+          next: key2 ?? sep?.[0],
           offset,
           onError,
           parentIndent: fc.indent,
@@ -5811,9 +5811,9 @@ var require_resolve_flow_collection = __commonJS({
             offset = props.end;
             continue;
           }
-          if (!isMap && ctx.options.strict && utilContainsNewline.containsNewline(key))
+          if (!isMap && ctx.options.strict && utilContainsNewline.containsNewline(key2))
             onError(
-              key,
+              key2,
               // checked by containsNewline()
               "MULTILINE_IMPLICIT_KEY",
               "Implicit keys of flow sequence pairs need to be on a single line"
@@ -5860,8 +5860,8 @@ var require_resolve_flow_collection = __commonJS({
         } else {
           ctx.atKey = true;
           const keyStart = props.end;
-          const keyNode = key ? composeNode(ctx, key, props, onError) : composeEmptyNode(ctx, keyStart, start, null, props, onError);
-          if (isBlock(key))
+          const keyNode = key2 ? composeNode(ctx, key2, props, onError) : composeEmptyNode(ctx, keyStart, start, null, props, onError);
+          if (isBlock(key2))
             onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
           ctx.atKey = false;
           const valueProps = resolveProps.resolveProps(sep ?? [], {
@@ -7011,9 +7011,9 @@ var require_cst_scalar = __commonJS({
         ];
         if (!addEndtoBlockProps(props, "end" in token ? token.end : void 0))
           props.push({ type: "newline", offset: -1, indent, source: "\n" });
-        for (const key of Object.keys(token))
-          if (key !== "type" && key !== "offset")
-            delete token[key];
+        for (const key2 of Object.keys(token))
+          if (key2 !== "type" && key2 !== "offset")
+            delete token[key2];
         Object.assign(token, { type: "block-scalar", indent, props, source: body });
       }
     }
@@ -7061,9 +7061,9 @@ var require_cst_scalar = __commonJS({
         default: {
           const indent = "indent" in token ? token.indent : -1;
           const end = "end" in token && Array.isArray(token.end) ? token.end.filter((st) => st.type === "space" || st.type === "comment" || st.type === "newline") : [];
-          for (const key of Object.keys(token))
-            if (key !== "type" && key !== "offset")
-              delete token[key];
+          for (const key2 of Object.keys(token))
+            if (key2 !== "type" && key2 !== "offset")
+              delete token[key2];
           Object.assign(token, { type, indent, source: source2, end });
         }
       }
@@ -7118,12 +7118,12 @@ var require_cst_stringify = __commonJS({
         }
       }
     }
-    function stringifyItem({ start, key, sep, value }) {
+    function stringifyItem({ start, key: key2, sep, value }) {
       let res = "";
       for (const st of start)
         res += st.source;
-      if (key)
-        res += stringifyToken(key);
+      if (key2)
+        res += stringifyToken(key2);
       if (sep)
         for (const st of sep)
           res += st.source;
@@ -7150,9 +7150,9 @@ var require_cst_visit = __commonJS({
     visit2.BREAK = BREAK;
     visit2.SKIP = SKIP;
     visit2.REMOVE = REMOVE;
-    visit2.itemAtPath = (cst, path9) => {
+    visit2.itemAtPath = (cst, path10) => {
       let item = cst;
-      for (const [field, index] of path9) {
+      for (const [field, index] of path10) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -7161,23 +7161,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit2.parentCollection = (cst, path9) => {
-      const parent = visit2.itemAtPath(cst, path9.slice(0, -1));
-      const field = path9[path9.length - 1][0];
+    visit2.parentCollection = (cst, path10) => {
+      const parent = visit2.itemAtPath(cst, path10.slice(0, -1));
+      const field = path10[path10.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path9, item, visitor) {
-      let ctrl = visitor(item, path9);
+    function _visit(path10, item, visitor) {
+      let ctrl = visitor(item, path10);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path9.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path10.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -7188,10 +7188,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path9);
+            ctrl = ctrl(item, path10);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path9) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path10) : ctrl;
     }
     exports.visit = visit2;
   }
@@ -8455,7 +8455,7 @@ var require_parser = __commonJS({
                   });
                 } else if (isFlowToken(it.key) && !includesToken(it.sep, "newline")) {
                   const start2 = getFirstKeyStartProps(it.start);
-                  const key = it.key;
+                  const key2 = it.key;
                   const sep = it.sep;
                   sep.push(this.sourceToken);
                   delete it.key;
@@ -8464,7 +8464,7 @@ var require_parser = __commonJS({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start: start2, key, sep }]
+                    items: [{ start: start2, key: key2, sep }]
                   });
                 } else if (start.length > 0) {
                   it.sep = it.sep.concat(start, this.sourceToken);
@@ -8942,24 +8942,20 @@ var require_dist = __commonJS({
   }
 });
 
-// plugin/src/index.ts
-import path8 from "node:path";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
-
-// plugin/src/store.ts
-var import_proper_lockfile = __toESM(require_proper_lockfile(), 1);
-var import_yaml = __toESM(require_dist(), 1);
-import { createHash, randomUUID } from "node:crypto";
+// plugin/src/library.ts
+import { createHash as createHash2, randomUUID as randomUUID5 } from "node:crypto";
 import {
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync
+  existsSync as existsSync3,
+  lstatSync as lstatSync3,
+  mkdirSync as mkdirSync3,
+  readFileSync as readFileSync5,
+  realpathSync as realpathSync2,
+  renameSync as renameSync3,
+  writeFileSync as writeFileSync3
 } from "node:fs";
-import path from "node:path";
+import { copyFile, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import os from "node:os";
+import path8 from "node:path";
 
 // node_modules/zod/v4/classic/external.js
 var external_exports = {};
@@ -9684,9 +9680,9 @@ function floatSafeRemainder(val, step) {
   return ratio - roundedRatio;
 }
 var EVALUATING = /* @__PURE__ */ Symbol("evaluating");
-function defineLazy(object2, key, getter) {
+function defineLazy(object2, key2, getter) {
   let value = void 0;
-  Object.defineProperty(object2, key, {
+  Object.defineProperty(object2, key2, {
     get() {
       if (value === EVALUATING) {
         return void 0;
@@ -9698,7 +9694,7 @@ function defineLazy(object2, key, getter) {
       return value;
     },
     set(v) {
-      Object.defineProperty(object2, key, {
+      Object.defineProperty(object2, key2, {
         value: v
         // configurable: true,
       });
@@ -9724,47 +9720,47 @@ function rawShape(def) {
 function sourceShape(schema) {
   return rawShape(schema._zod.def) ?? schema._zod.def.shape;
 }
-function deferProp(target, key, getter) {
-  Object.defineProperty(target, key, {
+function deferProp(target, key2, getter) {
+  Object.defineProperty(target, key2, {
     get() {
       const value = getter();
-      assignProp(this, key, value);
+      assignProp(this, key2, value);
       return value;
     },
     enumerable: true,
     configurable: true
   });
 }
-function putProp(target, key, value) {
-  if (key in target)
-    assignProp(target, key, value);
+function putProp(target, key2, value) {
+  if (key2 in target)
+    assignProp(target, key2, value);
   else
-    target[key] = value;
+    target[key2] = value;
 }
 function mirrorShape(target, source2, keys, wrap) {
   const raw = sourceShape(source2);
-  for (const key of keys) {
-    const desc = Object.getOwnPropertyDescriptor(raw, key);
+  for (const key2 of keys) {
+    const desc = Object.getOwnPropertyDescriptor(raw, key2);
     if (!desc.enumerable)
       continue;
     if (desc.get) {
-      deferProp(target, key, () => {
-        const value = source2._zod.def.shape[key];
-        return wrap ? wrap(value, key) : value;
+      deferProp(target, key2, () => {
+        const value = source2._zod.def.shape[key2];
+        return wrap ? wrap(value, key2) : value;
       });
     } else
-      putProp(target, key, wrap ? wrap(desc.value, key) : desc.value);
+      putProp(target, key2, wrap ? wrap(desc.value, key2) : desc.value);
   }
 }
 function mirrorProps(target, source2) {
-  for (const key of Reflect.ownKeys(source2)) {
-    const desc = Object.getOwnPropertyDescriptor(source2, key);
+  for (const key2 of Reflect.ownKeys(source2)) {
+    const desc = Object.getOwnPropertyDescriptor(source2, key2);
     if (!desc.enumerable)
       continue;
     if (desc.get)
-      deferProp(target, key, () => source2[key]);
+      deferProp(target, key2, () => source2[key2]);
     else
-      putProp(target, key, desc.value);
+      putProp(target, key2, desc.value);
   }
 }
 function mergeDefs(...defs) {
@@ -9778,14 +9774,14 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path9) {
-  if (!path9)
+function getElementAtPath(obj, path10) {
+  if (!path10)
     return obj;
-  return path9.reduce((acc, key) => acc?.[key], obj);
+  return path10.reduce((acc, key2) => acc?.[key2], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
-  const promises = keys.map((key) => promisesObj[key]);
+  const promises = keys.map((key2) => promisesObj[key2]);
   return Promise.all(promises).then((results) => {
     const resolvedObj = {};
     for (let i = 0; i < keys.length; i++) {
@@ -9857,8 +9853,8 @@ function shallowClone(o) {
 }
 function numKeys(data) {
   let keyCount = 0;
-  for (const key in data) {
-    if (Object.prototype.hasOwnProperty.call(data, key)) {
+  for (const key2 in data) {
+    if (Object.prototype.hasOwnProperty.call(data, key2)) {
       keyCount++;
     }
   }
@@ -10012,12 +10008,12 @@ function pick(schema, mask) {
 function maskedKeys(schema, mask) {
   const raw = sourceShape(schema);
   const keys = [];
-  for (const key of Reflect.ownKeys(mask)) {
-    if (!Object.getOwnPropertyDescriptor(raw, key)?.enumerable) {
-      throw new Error(`Unrecognized key: "${String(key)}"`);
+  for (const key2 of Reflect.ownKeys(mask)) {
+    if (!Object.getOwnPropertyDescriptor(raw, key2)?.enumerable) {
+      throw new Error(`Unrecognized key: "${String(key2)}"`);
     }
-    if (mask[key])
-      keys.push(key);
+    if (mask[key2])
+      keys.push(key2);
   }
   return keys;
 }
@@ -10030,7 +10026,7 @@ function omit(schema, mask) {
   }
   const omitted = new Set(maskedKeys(schema, mask));
   const newShape = {};
-  mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)).filter((key) => !omitted.has(key)));
+  mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)).filter((key2) => !omitted.has(key2)));
   return clone(schema, mergeDefs(currDef, { shape: newShape, checks: [] }));
 }
 function extend(schema, shape) {
@@ -10041,8 +10037,8 @@ function extend(schema, shape) {
   const hasChecks = checks && checks.length > 0;
   if (hasChecks) {
     const existingShape = sourceShape(schema);
-    for (const key of Reflect.ownKeys(shape)) {
-      if (Object.getOwnPropertyDescriptor(existingShape, key) !== void 0) {
+    for (const key2 of Reflect.ownKeys(shape)) {
+      if (Object.getOwnPropertyDescriptor(existingShape, key2) !== void 0) {
         throw new Error("Cannot overwrite keys on object schemas containing refinements. Use `.safeExtend()` instead.");
       }
     }
@@ -10089,15 +10085,15 @@ function partial(Class2, schema, mask, name = "partial") {
   }
   const selected = mask ? new Set(maskedKeys(schema, mask)) : void 0;
   const newShape = {};
-  mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)), Class2 && ((value, key) => selected && !selected.has(key) ? value : new Class2({ type: "optional", innerType: value })));
+  mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)), Class2 && ((value, key2) => selected && !selected.has(key2) ? value : new Class2({ type: "optional", innerType: value })));
   return clone(schema, mergeDefs(schema._zod.def, { shape: newShape, checks: [] }));
 }
 function required(Class2, schema, mask) {
   const selected = mask ? new Set(maskedKeys(schema, mask)) : void 0;
   const newShape = {};
-  mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)), (value, key) => (
+  mirrorShape(newShape, schema, Reflect.ownKeys(sourceShape(schema)), (value, key2) => (
     // overwrite with non-optional
-    selected && !selected.has(key) ? value : new Class2({ type: "nonoptional", innerType: value })
+    selected && !selected.has(key2) ? value : new Class2({ type: "nonoptional", innerType: value })
   ));
   return clone(schema, mergeDefs(schema._zod.def, { shape: newShape }));
 }
@@ -10121,11 +10117,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path9, issues) {
+function prefixIssues(path10, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path9);
+    iss.path.unshift(path10);
     return iss;
   });
 }
@@ -10284,46 +10280,46 @@ var Class = class {
   }
 };
 function members(proto, table) {
-  for (const key in table) {
-    const desc = Object.getOwnPropertyDescriptor(table, key);
+  for (const key2 in table) {
+    const desc = Object.getOwnPropertyDescriptor(table, key2);
     if (desc.get)
-      Object.defineProperty(proto, key, { ...desc, enumerable: false });
+      Object.defineProperty(proto, key2, { ...desc, enumerable: false });
     else
-      defineBound(proto, key, desc.value);
+      defineBound(proto, key2, desc.value);
   }
 }
-function own(inst, key, value, enumerable = true) {
-  Object.defineProperty(inst, key, { configurable: true, writable: true, enumerable, value });
+function own(inst, key2, value, enumerable = true) {
+  Object.defineProperty(inst, key2, { configurable: true, writable: true, enumerable, value });
   return value;
 }
-function hide(inst, key, value) {
-  return own(inst, key, value, false);
+function hide(inst, key2, value) {
+  return own(inst, key2, value, false);
 }
 // @__NO_SIDE_EFFECTS__
 function derived(computes, table) {
-  for (const key in computes) {
-    const compute = computes[key];
-    Object.defineProperty(table, key, {
+  for (const key2 in computes) {
+    const compute = computes[key2];
+    Object.defineProperty(table, key2, {
       configurable: true,
       enumerable: true,
       get() {
-        return own(this, key, compute(this));
+        return own(this, key2, compute(this));
       },
       set(value) {
-        own(this, key, value);
+        own(this, key2, value);
       }
     });
   }
   return table;
 }
-function defineBound(proto, key, fn) {
-  Object.defineProperty(proto, key, {
+function defineBound(proto, key2, fn) {
+  Object.defineProperty(proto, key2, {
     configurable: true,
     get() {
-      return this == null ? fn : own(this, key, fn.bind(this));
+      return this == null ? fn : own(this, key2, fn.bind(this));
     },
     set(value) {
-      own(this, key, value);
+      own(this, key2, value);
     }
   });
 }
@@ -10340,53 +10336,53 @@ var breaker = {
     return void 0;
   }
 };
-function defineLazyInternal(inst, key, compute) {
+function defineLazyInternal(inst, key2, compute) {
   const proto = Object.getPrototypeOf(inst._zod);
-  if (key in proto && installing !== inst._zod) {
+  if (key2 in proto && installing !== inst._zod) {
     installing = void 0;
     return;
   }
   installing = inst._zod;
-  Object.defineProperty(proto, key, {
+  Object.defineProperty(proto, key2, {
     configurable: true,
     get() {
-      Object.defineProperty(this, key, breaker);
+      Object.defineProperty(this, key2, breaker);
       const outer = broke;
       broke = false;
       try {
         const value = compute(this);
         if (broke)
-          delete this[key];
+          delete this[key2];
         else
-          Object.defineProperty(this, key, { configurable: true, writable: true, value });
+          Object.defineProperty(this, key2, { configurable: true, writable: true, value });
         broke = broke || outer;
         return value;
       } catch (err) {
-        delete this[key];
+        delete this[key2];
         broke = broke || outer;
         throw err;
       }
     },
     set(value) {
-      Object.defineProperty(this, key, { configurable: true, writable: true, value });
+      Object.defineProperty(this, key2, { configurable: true, writable: true, value });
     }
   });
 }
-function installLazyProp(inst, key, make, enumerable) {
-  const proto = claim(inst, key);
+function installLazyProp(inst, key2, make, enumerable) {
+  const proto = claim(inst, key2);
   if (!proto)
     return;
-  Object.defineProperty(proto, key, {
+  Object.defineProperty(proto, key2, {
     configurable: true,
     get() {
       const desc = { configurable: true, writable: true, enumerable, value: void 0 };
-      Object.defineProperty(this, key, desc);
+      Object.defineProperty(this, key2, desc);
       desc.value = make(this);
-      Object.defineProperty(this, key, desc);
+      Object.defineProperty(this, key2, desc);
       return desc.value;
     },
     set(value) {
-      Object.defineProperty(this, key, { configurable: true, writable: true, enumerable, value });
+      Object.defineProperty(this, key2, { configurable: true, writable: true, enumerable, value });
     }
   });
 }
@@ -10563,15 +10559,15 @@ var $ZodError = $constructor("$ZodError", initializer);
 var $ZodRealError = $constructor("$ZodError", initializer, void 0, {
   Parent: Error
 });
-function node(obj, key, make) {
-  if (!Object.prototype.hasOwnProperty.call(obj, key)) {
-    if (key === "__proto__") {
-      Object.defineProperty(obj, key, { value: make(), writable: true, enumerable: true, configurable: true });
+function node(obj, key2, make) {
+  if (!Object.prototype.hasOwnProperty.call(obj, key2)) {
+    if (key2 === "__proto__") {
+      Object.defineProperty(obj, key2, { value: make(), writable: true, enumerable: true, configurable: true });
     } else {
-      obj[key] = make();
+      obj[key2] = make();
     }
   }
-  return obj[key];
+  return obj[key2];
 }
 function flattenError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = {};
@@ -10587,16 +10583,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path9 = []) => {
+  const processError = (error63, path10 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path9, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path10, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
       } else {
-        const fullpath = [...path9, ...issue2.path];
+        const fullpath = [...path10, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -10635,17 +10631,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path9 = []) => {
+  const processError = (error63, path10 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path9, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path10, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
       } else {
-        const fullpath = [...path9, ...issue2.path];
+        const fullpath = [...path10, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -10684,8 +10680,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path9 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path9) {
+  const path10 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path10) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -11480,16 +11476,16 @@ var $ZodCheckProperties = /* @__PURE__ */ $constructor("$ZodCheckProperties", (i
       payload.issues.push({ expected: "object", code: "invalid_type", input: payload.value, inst });
       return void 0;
     }
-    entries ?? (entries = Reflect.ownKeys(def.shape).map((key) => [key, def.shape[key]]));
+    entries ?? (entries = Reflect.ownKeys(def.shape).map((key2) => [key2, def.shape[key2]]));
     const input2 = payload.value;
     let proms;
-    for (const [key, schema] of entries) {
-      const result = schema._zod.run({ value: input2[key], issues: [] }, {});
+    for (const [key2, schema] of entries) {
+      const result = schema._zod.run({ value: input2[key2], issues: [] }, {});
       if (result instanceof Promise) {
         proms ?? (proms = []);
-        proms.push(result.then((result2) => handleCheckPropertyResult(result2, payload, key)));
+        proms.push(result.then((result2) => handleCheckPropertyResult(result2, payload, key2)));
       } else {
-        handleCheckPropertyResult(result, payload, key);
+        handleCheckPropertyResult(result, payload, key2);
       }
     }
     if (proms)
@@ -12390,8 +12386,8 @@ var $ZodArray = /* @__PURE__ */ $constructor("$ZodArray", (inst, def) => {
   };
   capSize(inst, arraySize);
 });
-function handlePropertyResult(result, final, key, input2, optin, optout) {
-  const isPresent = key in input2;
+function handlePropertyResult(result, final, key2, input2, optin, optout) {
+  const isPresent = key2 in input2;
   const isOptionalOut = optout === "optional";
   if (!isPresent && isOptionalOut && optin === "optional") {
     return;
@@ -12400,7 +12396,7 @@ function handlePropertyResult(result, final, key, input2, optin, optout) {
     if (optin !== void 0 && isOptionalOut && !isPresent) {
       return;
     }
-    final.issues.push(...prefixIssues(key, result.issues));
+    final.issues.push(...prefixIssues(key2, result.issues));
   }
   if (!isPresent && optin === void 0) {
     if (!result.issues.length) {
@@ -12408,17 +12404,17 @@ function handlePropertyResult(result, final, key, input2, optin, optout) {
         code: "invalid_type",
         expected: "nonoptional",
         input: void 0,
-        path: [key]
+        path: [key2]
       });
     }
     return;
   }
   if (result.value === void 0) {
     if (isPresent || optin === "defaulted" && !isOptionalOut) {
-      final.value[key] = void 0;
+      final.value[key2] = void 0;
     }
   } else {
-    final.value[key] = result.value;
+    final.value[key2] = result.value;
   }
 }
 var NO_SYMBOL_KEYS = [];
@@ -12451,28 +12447,28 @@ function handleCatchall(proms, input2, payload, ctx, def, inst, abortEarly) {
   const optin = _catchall.optin;
   const optout = _catchall.optout;
   let seen = 0;
-  for (const key in input2) {
+  for (const key2 in input2) {
     if (abortEarly && payload.issues.length !== seen) {
       if (aborted(payload, seen))
         break;
       seen = payload.issues.length;
     }
-    if (keySet.has(key))
+    if (keySet.has(key2))
       continue;
-    if (key === "__proto__") {
+    if (key2 === "__proto__") {
       if (t === "never")
-        unrecognized.push(key);
+        unrecognized.push(key2);
       continue;
     }
     if (t === "never") {
-      unrecognized.push(key);
+      unrecognized.push(key2);
       continue;
     }
-    const r = _catchall.run({ value: input2[key], issues: [] }, ctx);
+    const r = _catchall.run({ value: input2[key2], issues: [] }, ctx);
     if (r instanceof Promise) {
-      proms.push(r.then((r2) => handlePropertyResult(r2, payload, key, input2, optin, optout)));
+      proms.push(r.then((r2) => handlePropertyResult(r2, payload, key2, input2, optin, optout)));
     } else {
-      handlePropertyResult(r, payload, key, input2, optin, optout);
+      handlePropertyResult(r, payload, key2, input2, optin, optout);
     }
   }
   if (unrecognized.length) {
@@ -12509,16 +12505,16 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
   defineLazyInternal(inst, "propValues", (zod) => {
     const shape = zod.def.shape;
     const propValues = {};
-    for (const key in shape) {
-      const field = shape[key]._zod;
+    for (const key2 in shape) {
+      const field = shape[key2]._zod;
       if (field.values) {
-        if (!Object.prototype.hasOwnProperty.call(propValues, key)) {
-          assignProp(propValues, key, /* @__PURE__ */ new Set());
+        if (!Object.prototype.hasOwnProperty.call(propValues, key2)) {
+          assignProp(propValues, key2, /* @__PURE__ */ new Set());
         }
         for (const v of field.values)
-          propValues[key].add(v);
+          propValues[key2].add(v);
         if (field.optin !== void 0)
-          propValues[key].add(void 0);
+          propValues[key2].add(void 0);
       }
     }
     return propValues;
@@ -12545,22 +12541,22 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     const shape = value.shape;
     const abortEarly = ctx?.abortEarly;
     let seen = payload.issues.length;
-    for (const key of value.allKeys) {
+    for (const key2 of value.allKeys) {
       if (abortEarly && payload.issues.length !== seen) {
         if (aborted(payload, seen))
           break;
         seen = payload.issues.length;
       }
-      if (key === "__proto__")
+      if (key2 === "__proto__")
         continue;
-      const el = shape[key];
+      const el = shape[key2];
       const optin = el._zod.optin;
       const optout = el._zod.optout;
-      const r = el._zod.run({ value: input2[key], issues: [] }, ctx);
+      const r = el._zod.run({ value: input2[key2], issues: [] }, ctx);
       if (r instanceof Promise) {
-        proms.push(r.then((r2) => handlePropertyResult(r2, payload, key, input2, optin, optout)));
+        proms.push(r.then((r2) => handlePropertyResult(r2, payload, key2, input2, optin, optout)));
       } else {
-        handlePropertyResult(r, payload, key, input2, optin, optout);
+        handlePropertyResult(r, payload, key2, input2, optin, optout);
       }
     }
     if (!catchall) {
@@ -12594,17 +12590,17 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     doc.write(`const input = payload.value;`);
     const ids = /* @__PURE__ */ Object.create(null);
     let counter = 0;
-    for (const key of normalized.allKeys) {
-      ids[key] = `key_${counter++}`;
+    for (const key2 of normalized.allKeys) {
+      ids[key2] = `key_${counter++}`;
     }
     doc.write(memo2 ? `const newResult = memo.alloc(inst, payload, {}, ctx);` : `const newResult = {};`);
-    for (const key of normalized.allKeys) {
-      if (key === "__proto__")
+    for (const key2 of normalized.allKeys) {
+      if (key2 === "__proto__")
         continue;
-      const id = ids[key];
-      const k = typeof key === "symbol" ? `syms[${syms.indexOf(key)}]` : esc(key);
+      const id = ids[key2];
+      const k = typeof key2 === "symbol" ? `syms[${syms.indexOf(key2)}]` : esc(key2);
       const isPresent = `${k} in input`;
-      const schema = shape[key];
+      const schema = shape[key2];
       const optin = schema?._zod?.optin;
       const isOptionalIn = optin !== void 0;
       const isOptionalOut = schema?._zod?.optout === "optional";
@@ -12938,21 +12934,21 @@ function mergeValues(a, b) {
   }
   if (isPlainObject(a) && isPlainObject(b)) {
     const bKeys = Object.keys(b);
-    const sharedKeys = Object.keys(a).filter((key) => bKeys.indexOf(key) !== -1);
+    const sharedKeys = Object.keys(a).filter((key2) => bKeys.indexOf(key2) !== -1);
     const newObj = { ...a, ...b };
     if (Object.prototype.hasOwnProperty.call(newObj, "__proto__"))
       delete newObj.__proto__;
-    for (const key of sharedKeys) {
-      if (key === "__proto__")
+    for (const key2 of sharedKeys) {
+      if (key2 === "__proto__")
         continue;
-      const sharedValue = mergeValues(a[key], b[key]);
+      const sharedValue = mergeValues(a[key2], b[key2]);
       if (!sharedValue.valid) {
         return {
           valid: false,
-          mergeErrorPath: [key, ...sharedValue.mergeErrorPath]
+          mergeErrorPath: [key2, ...sharedValue.mergeErrorPath]
         };
       }
-      newObj[key] = sharedValue.data;
+      newObj[key2] = sharedValue.data;
     }
     return { valid: true, data: newObj };
   }
@@ -13111,9 +13107,9 @@ var $ZodTuple = /* @__PURE__ */ $constructor("$ZodTuple", (inst, def) => {
     return handleTupleResults(itemResults, payload, items, input2, optoutStart);
   };
 });
-function getTupleOptStart(items, key) {
+function getTupleOptStart(items, key2) {
   for (let i = items.length - 1; i >= 0; i--) {
-    const omittable = key === "optin" ? items[i]._zod.optin !== void 0 : items[i]._zod.optout === "optional";
+    const omittable = key2 === "optin" ? items[i]._zod.optin !== void 0 : items[i]._zod.optout === "optional";
     if (!omittable)
       return i + 1;
   }
@@ -13171,12 +13167,12 @@ var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
     if (values && !def.partial) {
       payload.value = memo2 ? memo2.alloc(inst, payload, {}, ctx) : {};
       const recordKeys = /* @__PURE__ */ new Set();
-      for (const key of values) {
-        if (typeof key === "string" || typeof key === "number" || typeof key === "symbol") {
-          recordKeys.add(typeof key === "number" ? key.toString() : key);
-          if (key === "__proto__")
+      for (const key2 of values) {
+        if (typeof key2 === "string" || typeof key2 === "number" || typeof key2 === "symbol") {
+          recordKeys.add(typeof key2 === "number" ? key2.toString() : key2);
+          if (key2 === "__proto__")
             continue;
-          const keyResult = def.keyType._zod.run({ value: key, issues: [] }, ctx);
+          const keyResult = def.keyType._zod.run({ value: key2, issues: [] }, ctx);
           if (keyResult instanceof Promise) {
             throw new Error("Async schemas not supported in object keys currently");
           }
@@ -13185,8 +13181,8 @@ var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
               code: "invalid_key",
               origin: "record",
               issues: keyResult.issues.map((iss) => finalizeIssue(iss, ctx, config())),
-              input: key,
-              path: [key],
+              input: key2,
+              path: [key2],
               inst
             });
             continue;
@@ -13194,32 +13190,32 @@ var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
           const outKey = keyResult.value;
           if (outKey === "__proto__")
             continue;
-          const result = def.valueType._zod.run({ value: input2[key], issues: [] }, ctx);
+          const result = def.valueType._zod.run({ value: input2[key2], issues: [] }, ctx);
           if (result instanceof Promise) {
             proms.push(result.then((result2) => {
               if (result2.issues.length) {
-                payload.issues.push(...prefixIssues(key, result2.issues));
+                payload.issues.push(...prefixIssues(key2, result2.issues));
               }
               payload.value[outKey] = result2.value;
             }));
           } else {
             if (result.issues.length) {
-              payload.issues.push(...prefixIssues(key, result.issues));
+              payload.issues.push(...prefixIssues(key2, result.issues));
             }
             payload.value[outKey] = result.value;
           }
         }
       }
       let unrecognized;
-      for (const key in input2) {
-        if (!recordKeys.has(key)) {
+      for (const key2 in input2) {
+        if (!recordKeys.has(key2)) {
           if (def.mode === "loose") {
-            if (key === "__proto__")
+            if (key2 === "__proto__")
               continue;
-            payload.value[key] = input2[key];
+            payload.value[key2] = input2[key2];
           } else {
             unrecognized = unrecognized ?? [];
-            unrecognized.push(key);
+            unrecognized.push(key2);
           }
         }
       }
@@ -13235,18 +13231,18 @@ var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
     } else {
       payload.value = memo2 ? memo2.alloc(inst, payload, {}, ctx) : {};
       let unrecognized;
-      for (const key of Reflect.ownKeys(input2)) {
-        if (key === "__proto__")
+      for (const key2 of Reflect.ownKeys(input2)) {
+        if (key2 === "__proto__")
           continue;
-        if (!Object.prototype.propertyIsEnumerable.call(input2, key))
+        if (!Object.prototype.propertyIsEnumerable.call(input2, key2))
           continue;
-        let keyResult = def.keyType._zod.run({ value: key, issues: [] }, ctx);
+        let keyResult = def.keyType._zod.run({ value: key2, issues: [] }, ctx);
         if (keyResult instanceof Promise) {
           throw new Error("Async schemas not supported in object keys currently");
         }
-        const checkNumericKey = typeof key === "string" && number.test(key) && keyResult.issues.length;
+        const checkNumericKey = typeof key2 === "string" && number.test(key2) && keyResult.issues.length;
         if (checkNumericKey) {
-          const retryResult = def.keyType._zod.run({ value: Number(key), issues: [] }, ctx);
+          const retryResult = def.keyType._zod.run({ value: Number(key2), issues: [] }, ctx);
           if (retryResult instanceof Promise) {
             throw new Error("Async schemas not supported in object keys currently");
           }
@@ -13256,17 +13252,17 @@ var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
         }
         if (keyResult.issues.length) {
           if (def.mode === "loose") {
-            payload.value[key] = input2[key];
+            payload.value[key2] = input2[key2];
           } else if (values) {
             unrecognized = unrecognized ?? [];
-            unrecognized.push(key);
+            unrecognized.push(key2);
           } else {
             payload.issues.push({
               code: "invalid_key",
               origin: "record",
               issues: keyResult.issues.map((iss) => finalizeIssue(iss, ctx, config())),
-              input: key,
-              path: [key],
+              input: key2,
+              path: [key2],
               inst
             });
           }
@@ -13275,17 +13271,17 @@ var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
         const outKey = keyResult.value;
         if (outKey === "__proto__")
           continue;
-        const result = def.valueType._zod.run({ value: input2[key], issues: [] }, ctx);
+        const result = def.valueType._zod.run({ value: input2[key2], issues: [] }, ctx);
         if (result instanceof Promise) {
           proms.push(result.then((result2) => {
             if (result2.issues.length) {
-              payload.issues.push(...prefixIssues(key, result2.issues));
+              payload.issues.push(...prefixIssues(key2, result2.issues));
             }
             payload.value[outKey] = result2.value;
           }));
         } else {
           if (result.issues.length) {
-            payload.issues.push(...prefixIssues(key, result.issues));
+            payload.issues.push(...prefixIssues(key2, result.issues));
           }
           payload.value[outKey] = result.value;
         }
@@ -13325,20 +13321,20 @@ var $ZodMap = /* @__PURE__ */ $constructor("$ZodMap", (inst, def) => {
     payload.value = memo2 ? memo2.alloc(inst, payload, /* @__PURE__ */ new Map(), ctx) : /* @__PURE__ */ new Map();
     const abortEarly = ctx?.abortEarly;
     let seen = payload.issues.length;
-    for (const [key, value] of input2) {
+    for (const [key2, value] of input2) {
       if (abortEarly && payload.issues.length !== seen) {
         if (aborted(payload, seen))
           break;
         seen = payload.issues.length;
       }
-      const keyResult = def.keyType._zod.run({ value: key, issues: [] }, ctx);
+      const keyResult = def.keyType._zod.run({ value: key2, issues: [] }, ctx);
       const valueResult = def.valueType._zod.run({ value, issues: [] }, ctx);
       if (keyResult instanceof Promise || valueResult instanceof Promise) {
         proms.push(Promise.all([keyResult, valueResult]).then(([keyResult2, valueResult2]) => {
-          handleMapResult(keyResult2, valueResult2, payload, key, input2, inst, ctx);
+          handleMapResult(keyResult2, valueResult2, payload, key2, input2, inst, ctx);
         }));
       } else {
-        handleMapResult(keyResult, valueResult, payload, key, input2, inst, ctx);
+        handleMapResult(keyResult, valueResult, payload, key2, input2, inst, ctx);
       }
     }
     if (proms.length)
@@ -13347,10 +13343,10 @@ var $ZodMap = /* @__PURE__ */ $constructor("$ZodMap", (inst, def) => {
   };
   capSize(inst, mapSize);
 });
-function handleMapResult(keyResult, valueResult, final, key, input2, inst, ctx) {
+function handleMapResult(keyResult, valueResult, final, key2, input2, inst, ctx) {
   if (keyResult.issues.length) {
-    if (propertyKeyTypes.has(typeof key)) {
-      final.issues.push(...prefixIssues(key, keyResult.issues));
+    if (propertyKeyTypes.has(typeof key2)) {
+      final.issues.push(...prefixIssues(key2, keyResult.issues));
     } else {
       final.issues.push({
         code: "invalid_key",
@@ -13362,15 +13358,15 @@ function handleMapResult(keyResult, valueResult, final, key, input2, inst, ctx) 
     }
   }
   if (valueResult.issues.length) {
-    if (propertyKeyTypes.has(typeof key)) {
-      final.issues.push(...prefixIssues(key, valueResult.issues));
+    if (propertyKeyTypes.has(typeof key2)) {
+      final.issues.push(...prefixIssues(key2, valueResult.issues));
     } else {
       final.issues.push({
         origin: "map",
         code: "invalid_element",
         input: input2,
         inst,
-        key,
+        key: key2,
         issues: valueResult.issues.map((iss) => finalizeIssue(iss, ctx, config()))
       });
     }
@@ -14045,8 +14041,8 @@ function isRecursive(inst, stack, resolve) {
   };
   const shape = (sh, spread) => {
     let answer = NONE;
-    for (const key of Reflect.ownKeys(sh)) {
-      const desc = Object.getOwnPropertyDescriptor(sh, key);
+    for (const key2 of Reflect.ownKeys(sh)) {
+      const desc = Object.getOwnPropertyDescriptor(sh, key2);
       if (spread && !desc.enumerable)
         continue;
       const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve) : NONE;
@@ -14142,8 +14138,8 @@ function isRecursive(inst, stack, resolve) {
       break;
     default: {
       kind;
-      for (const key in def) {
-        const desc = Object.getOwnPropertyDescriptor(def, key);
+      for (const key2 in def) {
+        const desc = Object.getOwnPropertyDescriptor(def, key2);
         if (!desc || desc.get)
           continue;
         const value = desc.value;
@@ -22276,11 +22272,11 @@ function generatePropertiesChecks(doc, ctx, def, accessor) {
   }
   doc.write(`if (${accessor} == null) return INVALID;`);
   const shape = def.shape;
-  for (const key of Reflect.ownKeys(shape)) {
-    const keyExpr = typeof key === "symbol" ? addConstant(ctx, key) : esc(key);
+  for (const key2 of Reflect.ownKeys(shape)) {
+    const keyExpr = typeof key2 === "symbol" ? addConstant(ctx, key2) : esc(key2);
     const inputVar = newVar(ctx);
     doc.write(`const ${inputVar} = ${accessor}[${keyExpr}];`);
-    compileChild(doc, ctx, shape[key], inputVar, false);
+    compileChild(doc, ctx, shape[key2], inputVar, false);
   }
 }
 function generatePropertyCheck(doc, ctx, def, accessor) {
@@ -22673,9 +22669,9 @@ function generateObjectCheck(doc, ctx, schema, accessor, buildsValue = true) {
     throw new ZodCompileUnsupportedError('object shape key "__proto__"');
   }
   const propOutputs = /* @__PURE__ */ new Map();
-  for (const key of allKeys) {
-    const propSchema = propShape[key];
-    const kx = keyExpr(key);
+  for (const key2 of allKeys) {
+    const propSchema = propShape[key2];
+    const kx = keyExpr(key2);
     const inputVar = newVar(ctx);
     doc.write(`const ${inputVar} = ${accessor}[${kx}];`);
     if (propSchema._zod.optin !== void 0) {
@@ -22696,14 +22692,14 @@ function generateObjectCheck(doc, ctx, schema, accessor, buildsValue = true) {
       } else {
         doc.write(`if (${outputVar2} === INVALID) return INVALID;`);
       }
-      propOutputs.set(key, outputVar2);
+      propOutputs.set(key2, outputVar2);
     } else {
       if (requiresPresenceCheck(propSchema)) {
         doc.write(`if (!(${kx} in ${accessor})) return INVALID;`);
       }
       const outputAccessor = compileChild(doc, ctx, propSchema, inputVar, buildsValue);
       if (outputAccessor !== null)
-        propOutputs.set(key, outputAccessor);
+        propOutputs.set(key2, outputAccessor);
     }
   }
   const catchall = def.catchall;
@@ -23124,9 +23120,9 @@ function generateTupleCheck(doc, ctx, schema, accessor) {
   }
   return outputVar;
 }
-function getTupleOptStart2(items, key) {
+function getTupleOptStart2(items, key2) {
   for (let i = items.length - 1; i >= 0; i--) {
-    const omittable = key === "optin" ? items[i]._zod.optin !== void 0 : items[i]._zod.optout === "optional";
+    const omittable = key2 === "optin" ? items[i]._zod.optin !== void 0 : items[i]._zod.optout === "optional";
     if (!omittable)
       return i + 1;
   }
@@ -23256,16 +23252,16 @@ function generateRecordCheck(doc, ctx, schema, accessor) {
   const keyValues = recordDef.partial ? void 0 : def.keyType._zod.values;
   if (keyValues) {
     const inputKeys = [];
-    for (const key of keyValues) {
-      if (!(typeof key === "string" || typeof key === "number" || typeof key === "symbol")) {
-        throw new ZodCompileUnsupportedError(`record key value ${String(key)}`);
+    for (const key2 of keyValues) {
+      if (!(typeof key2 === "string" || typeof key2 === "number" || typeof key2 === "symbol")) {
+        throw new ZodCompileUnsupportedError(`record key value ${String(key2)}`);
       }
-      const inputKey = typeof key === "number" ? key.toString() : key;
+      const inputKey = typeof key2 === "number" ? key2.toString() : key2;
       if (inputKey === "__proto__") {
         throw new ZodCompileUnsupportedError('record key "__proto__"');
       }
       inputKeys.push(inputKey);
-      const keyConst = addConstant(ctx, key);
+      const keyConst = addConstant(ctx, key2);
       const outKey = generateCheck(doc, ctx, def.keyType, keyConst);
       const valueVar = newVar(ctx);
       doc.write(`const ${valueVar} = ${accessor}[${literalPropertyKey(ctx, inputKey)}];`);
@@ -23343,10 +23339,10 @@ function emitOwnKeys(doc, ctx, accessor, kVar, body, onSymbol) {
   });
   doc.write(`}`);
 }
-function literalPropertyKey(ctx, key) {
-  if (typeof key === "string")
-    return esc(key);
-  return addConstant(ctx, key);
+function literalPropertyKey(ctx, key2) {
+  if (typeof key2 === "string")
+    return esc(key2);
+  return addConstant(ctx, key2);
 }
 function generateMapCheck(doc, ctx, schema, accessor) {
   const def = schema._zod.def;
@@ -24575,9 +24571,9 @@ function _stringFormat(Class2, format, fnOrRegex, _params = {}) {
 // node_modules/zod/v4/core/to-json-schema.js
 function assignProps(target, ...sources) {
   for (const source2 of sources) {
-    for (const key of Reflect.ownKeys(source2)) {
-      if (Object.prototype.propertyIsEnumerable.call(source2, key)) {
-        assignProp(target, key, source2[key]);
+    for (const key2 of Reflect.ownKeys(source2)) {
+      if (Object.prototype.propertyIsEnumerable.call(source2, key2)) {
+        assignProp(target, key2, source2[key2]);
       }
     }
   }
@@ -24723,8 +24719,8 @@ function extractDefs(ctx, schema) {
     if (defId)
       seen.defId = defId;
     const schema2 = seen.schema;
-    for (const key in schema2) {
-      delete schema2[key];
+    for (const key2 in schema2) {
+      delete schema2[key2];
     }
     schema2.$ref = ref;
   };
@@ -24805,8 +24801,8 @@ function foldObjects(members2) {
   for (const member of members2) {
     if (typeof member !== "object" || member.type !== "object")
       return null;
-    for (const key in member) {
-      if (!FOLDABLE_KEYS.has(key))
+    for (const key2 in member) {
+      if (!FOLDABLE_KEYS.has(key2))
         return null;
     }
     objects.push(member);
@@ -24814,22 +24810,22 @@ function foldObjects(members2) {
   const properties = {};
   const required2 = /* @__PURE__ */ new Set();
   for (const object2 of objects) {
-    for (const key in object2.properties) {
-      if (Object.prototype.hasOwnProperty.call(properties, key))
+    for (const key2 in object2.properties) {
+      if (Object.prototype.hasOwnProperty.call(properties, key2))
         continue;
       const parts = [];
       for (const other of objects) {
-        const part = other.properties?.[key] ?? undeclaredConstraint(other);
+        const part = other.properties?.[key2] ?? undeclaredConstraint(other);
         if (part === null || part === void 0)
           continue;
         if (!parts.some((seen) => JSON.stringify(seen) === JSON.stringify(part)))
           parts.push(part);
       }
       const merged = parts.length === 1 ? parts[0] : foldObjects(parts) ?? { allOf: parts };
-      assignProp(properties, key, merged);
+      assignProp(properties, key2, merged);
     }
-    for (const key of object2.required ?? [])
-      required2.add(key);
+    for (const key2 of object2.required ?? [])
+      required2.add(key2);
   }
   const folded = { type: "object", properties };
   if (required2.size)
@@ -24854,8 +24850,8 @@ function foldIntersection(json3) {
   const allOf = json3.allOf;
   if (!Array.isArray(allOf) || allOf.length < 2)
     return;
-  for (const key of FOLDABLE_KEYS)
-    if (key in json3)
+  for (const key2 of FOLDABLE_KEYS)
+    if (key2 in json3)
       return;
   const unions = allOf.filter((m) => UNION_KEYS.some((k) => Array.isArray(m[k])));
   let folded = null;
@@ -24902,20 +24898,20 @@ function finalize(ctx, schema) {
       assignProps(schema2, _cached);
       const isParentRef = zodSchema._zod.parent === ref;
       if (isParentRef) {
-        for (const key in schema2) {
-          if (key === "$ref" || key === "allOf")
+        for (const key2 in schema2) {
+          if (key2 === "$ref" || key2 === "allOf")
             continue;
-          if (!(key in _cached)) {
-            delete schema2[key];
+          if (!(key2 in _cached)) {
+            delete schema2[key2];
           }
         }
       }
       if (refSchema.$ref && refSeen.def) {
-        for (const key in schema2) {
-          if (key === "$ref" || key === "allOf")
+        for (const key2 in schema2) {
+          if (key2 === "$ref" || key2 === "allOf")
             continue;
-          if (key in refSeen.def && JSON.stringify(schema2[key]) === JSON.stringify(refSeen.def[key])) {
-            delete schema2[key];
+          if (key2 in refSeen.def && JSON.stringify(schema2[key2]) === JSON.stringify(refSeen.def[key2])) {
+            delete schema2[key2];
           }
         }
       }
@@ -24927,11 +24923,11 @@ function finalize(ctx, schema) {
       if (parentSeen?.schema.$ref) {
         schema2.$ref = parentSeen.schema.$ref;
         if (parentSeen.def) {
-          for (const key in schema2) {
-            if (key === "$ref" || key === "allOf")
+          for (const key2 in schema2) {
+            if (key2 === "$ref" || key2 === "allOf")
               continue;
-            if (key in parentSeen.def && JSON.stringify(schema2[key]) === JSON.stringify(parentSeen.def[key])) {
-              delete schema2[key];
+            if (key2 in parentSeen.def && JSON.stringify(schema2[key2]) === JSON.stringify(parentSeen.def[key2])) {
+              delete schema2[key2];
             }
           }
         }
@@ -25064,8 +25060,8 @@ function isTransforming(_schema, _ctx) {
     return isTransforming(def.in, ctx) || isTransforming(def.out, ctx);
   }
   if (def.type === "object") {
-    for (const key in def.shape) {
-      if (isTransforming(def.shape[key], ctx))
+    for (const key2 in def.shape) {
+      if (isTransforming(def.shape[key2], ctx))
         return true;
     }
     return false;
@@ -25103,13 +25099,13 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
 };
 
 // node_modules/zod/v4/core/json-schema-processors.js
-var narrowMin = (agg, key, value) => {
-  if (agg[key] === void 0 || value > agg[key])
-    agg[key] = value;
+var narrowMin = (agg, key2, value) => {
+  if (agg[key2] === void 0 || value > agg[key2])
+    agg[key2] = value;
 };
-var narrowMax = (agg, key, value) => {
-  if (agg[key] === void 0 || value < agg[key])
-    agg[key] = value;
+var narrowMax = (agg, key2, value) => {
+  if (agg[key2] === void 0 || value < agg[key2])
+    agg[key2] = value;
 };
 var narrowBoth = (agg, value) => {
   narrowMin(agg, "minimum", value);
@@ -25447,17 +25443,17 @@ var objectProcessor = (schema, ctx, _json, params) => {
   }
   json3.type = "object";
   json3.properties = {};
-  for (const key in shape) {
-    assignProp(json3.properties, key, processSchema(shape[key], ctx, {
+  for (const key2 in shape) {
+    assignProp(json3.properties, key2, processSchema(shape[key2], ctx, {
       ...params,
-      path: [...params.path, "properties", key]
+      path: [...params.path, "properties", key2]
     }));
   }
   const requiredKeys = [];
-  for (const key of Object.keys(shape)) {
-    const field = def.shape[key];
+  for (const key2 of Object.keys(shape)) {
+    const field = def.shape[key2];
     if (ctx.io === "input" ? inputOptin(field) === void 0 : field._zod.optout === void 0) {
-      requiredKeys.push(key);
+      requiredKeys.push(key2);
     }
   }
   if (requiredKeys.length > 0) {
@@ -25832,9 +25828,9 @@ function toJSONSchema(input2, params) {
     };
     ctx2.external = external;
     for (const entry of registry2._idmap.entries()) {
-      const [key, schema] = entry;
+      const [key2, schema] = entry;
       extractDefs(ctx2, schema);
-      assignProp(schemas, key, finalize(ctx2, schema));
+      assignProp(schemas, key2, finalize(ctx2, schema));
     }
     if (Object.keys(defs).length > 0) {
       const defsSegment = ctx2.target === "draft-2020-12" ? "$defs" : "definitions";
@@ -26149,17 +26145,17 @@ __export(checks_exports2, {
 
 // node_modules/zod/v4/classic/errors.js
 var _installedErrorProtos = /* @__PURE__ */ new WeakSet([Object.prototype, Error.prototype]);
-function _lazyMethod(proto, key, make) {
-  Object.defineProperty(proto, key, {
+function _lazyMethod(proto, key2, make) {
+  Object.defineProperty(proto, key2, {
     configurable: true,
     enumerable: false,
     get() {
       const value = make(this);
-      Object.defineProperty(this, key, { value, configurable: true, writable: true });
+      Object.defineProperty(this, key2, { value, configurable: true, writable: true });
       return value;
     },
     set(value) {
-      Object.defineProperty(this, key, { value, configurable: true, writable: true });
+      Object.defineProperty(this, key2, { value, configurable: true, writable: true });
     }
   });
 }
@@ -27823,17 +27819,17 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path9 = ref.slice(1).split("/").filter(Boolean);
-  if (path9.length === 0) {
+  const path10 = ref.slice(1).split("/").filter(Boolean);
+  if (path10.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path9[0] === defsKey) {
-    const key = path9[1] === void 0 ? void 0 : decodeJSONPointerSegment(path9[1]);
-    if (!key || !ctx.defs[key]) {
+  if (path10[0] === defsKey) {
+    const key2 = path10[1] === void 0 ? void 0 : decodeJSONPointerSegment(path10[1]);
+    if (!key2 || !ctx.defs[key2]) {
       throw new Error(`Reference not found: ${ref}`);
     }
-    return ctx.defs[key];
+    return ctx.defs[key2];
   }
   throw new Error(`Reference not found: ${ref}`);
 }
@@ -27868,16 +27864,16 @@ function checkObjectGuards(objectSchema, guards) {
       });
     }
     if (guards.keySchema) {
-      for (const key of keys) {
-        const result = guards.keySchema.safeParse(key);
+      for (const key2 of keys) {
+        const result = guards.keySchema.safeParse(key2);
         if (result.success)
           continue;
         payload.issues.push({
           code: "invalid_key",
           origin: "record",
           issues: result.error.issues,
-          input: key,
-          path: [key],
+          input: key2,
+          path: [key2],
           continue: true
         });
       }
@@ -27902,20 +27898,20 @@ function canonicalKey(value, seen) {
     if (Array.isArray(value)) {
       const parts2 = [];
       for (const item of value) {
-        const key = canonicalKey(item, seen);
-        if (key === null)
+        const key2 = canonicalKey(item, seen);
+        if (key2 === null)
           return null;
-        parts2.push(key);
+        parts2.push(key2);
       }
       return `a${parts2.length}:[${parts2.join(",")}]`;
     }
     const keys = Object.keys(value).sort();
     const parts = [];
     for (const k of keys) {
-      const key = canonicalKey(value[k], seen);
-      if (key === null)
+      const key2 = canonicalKey(value[k], seen);
+      if (key2 === null)
         return null;
-      parts.push(`${k.length}:${k}=${key}`);
+      parts.push(`${k.length}:${k}=${key2}`);
     }
     return `o${parts.length}:{${parts.join(",")}}`;
   } finally {
@@ -27955,10 +27951,10 @@ function containsRef(value) {
     return value.some(containsRef);
   if (typeof value.$ref === "string")
     return true;
-  return Object.entries(value).some(([key, sub]) => {
-    if (SCHEMA_KEYWORDS.has(key))
+  return Object.entries(value).some(([key2, sub]) => {
+    if (SCHEMA_KEYWORDS.has(key2))
       return containsRef(sub);
-    if (!SCHEMA_MAP_KEYWORDS.has(key) || typeof sub !== "object" || sub === null)
+    if (!SCHEMA_MAP_KEYWORDS.has(key2) || typeof sub !== "object" || sub === null)
       return false;
     return Object.values(sub).some(containsRef);
   });
@@ -27974,12 +27970,12 @@ function checkArrayGuards(arraySchema, guards) {
     if (guards.uniqueItems === true) {
       const firstSeen = /* @__PURE__ */ new Map();
       for (let i = 0; i < items.length; i++) {
-        const key = canonicalKey(items[i], /* @__PURE__ */ new Set());
-        if (key === null)
+        const key2 = canonicalKey(items[i], /* @__PURE__ */ new Set());
+        if (key2 === null)
           continue;
-        const first = firstSeen.get(key);
+        const first = firstSeen.get(key2);
         if (first === void 0) {
-          firstSeen.set(key, i);
+          firstSeen.set(key2, i);
           continue;
         }
         payload.issues.push({
@@ -28218,9 +28214,9 @@ function convertBaseSchema(schema, ctx) {
       const properties = schema.properties || {};
       const requiredSet = new Set(schema.required || []);
       const additionalSchema = typeof schema.additionalProperties === "object" ? convertSchema(schema.additionalProperties, ctx) : void 0;
-      for (const [key, propSchema] of Object.entries(properties)) {
+      for (const [key2, propSchema] of Object.entries(properties)) {
         const propZodSchema = convertSchema(propSchema, ctx);
-        assignProp(shape, key, requiredSet.has(key) ? propZodSchema : propZodSchema.optional());
+        assignProp(shape, key2, requiredSet.has(key2) ? propZodSchema : propZodSchema.optional());
       }
       if (schema.patternProperties) {
         const patternProps = schema.patternProperties;
@@ -28255,12 +28251,12 @@ function convertBaseSchema(schema, ctx) {
             if (!isPlainObject(payload.value))
               return;
             const unrecognized = [];
-            for (const key of Object.keys(payload.value)) {
-              if (propertyKeys.includes(key))
+            for (const key2 of Object.keys(payload.value)) {
+              if (propertyKeys.includes(key2))
                 continue;
-              if (patterns.some((regex) => regex.test(key)))
+              if (patterns.some((regex) => regex.test(key2)))
                 continue;
-              unrecognized.push(key);
+              unrecognized.push(key2);
             }
             if (unrecognized.length) {
               payload.issues.push({
@@ -28391,38 +28387,38 @@ function convertSchema(schema, ctx) {
   }
   const extraMeta = {};
   const coreMetadataKeys = ["$id", "id", "$comment", "$anchor", "$vocabulary", "$dynamicRef", "$dynamicAnchor"];
-  for (const key of coreMetadataKeys) {
-    if (key in schema) {
-      extraMeta[key] = schema[key];
+  for (const key2 of coreMetadataKeys) {
+    if (key2 in schema) {
+      extraMeta[key2] = schema[key2];
     }
   }
   const contentMetadataKeys = ["contentEncoding", "contentMediaType", "contentSchema"];
-  for (const key of contentMetadataKeys) {
-    if (key in schema) {
-      extraMeta[key] = schema[key];
+  for (const key2 of contentMetadataKeys) {
+    if (key2 in schema) {
+      extraMeta[key2] = schema[key2];
     }
   }
   if (schema.type === "object" && schema.$ref === void 0) {
     if (schema.propertyNames !== void 0 && !containsRef(schema.propertyNames)) {
       extraMeta.propertyNames = schema.propertyNames;
     }
-    for (const key of ["minProperties", "maxProperties"]) {
-      if (schema[key] !== void 0)
-        extraMeta[key] = schema[key];
+    for (const key2 of ["minProperties", "maxProperties"]) {
+      if (schema[key2] !== void 0)
+        extraMeta[key2] = schema[key2];
     }
   }
   if (schema.type === "array" && schema.$ref === void 0) {
     if (schema.contains !== void 0 && !containsRef(schema.contains)) {
       extraMeta.contains = schema.contains;
     }
-    for (const key of ["uniqueItems", "minContains", "maxContains"]) {
-      if (schema[key] !== void 0)
-        extraMeta[key] = schema[key];
+    for (const key2 of ["uniqueItems", "minContains", "maxContains"]) {
+      if (schema[key2] !== void 0)
+        extraMeta[key2] = schema[key2];
     }
   }
-  for (const key of Object.keys(schema)) {
-    if (!RECOGNIZED_KEYS.has(key)) {
-      assignProp(extraMeta, key, schema[key]);
+  for (const key2 of Object.keys(schema)) {
+    if (!RECOGNIZED_KEYS.has(key2)) {
+      assignProp(extraMeta, key2, schema[key2]);
     }
   }
   if (Object.keys(extraMeta).length > 0) {
@@ -28677,6 +28673,21 @@ function bigint3(params) {
 function date4(params) {
   return _coercedDate(ZodDate, params);
 }
+
+// plugin/src/store.ts
+var import_proper_lockfile = __toESM(require_proper_lockfile(), 1);
+var import_yaml = __toESM(require_dist(), 1);
+import { createHash, randomUUID } from "node:crypto";
+import {
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
+import path from "node:path";
 
 // plugin/src/types.ts
 var directories = ["entities", "concepts", "decisions", "conflicts"];
@@ -28982,7 +28993,7 @@ var Store = class {
   }
   aliases() {
     const aliases = validate2(external_exports.record(slug, slug), JSON.parse(this.read("aliases.json") ?? "{}"));
-    for (const key of Object.keys(aliases)) canonical(key, aliases);
+    for (const key2 of Object.keys(aliases)) canonical(key2, aliases);
     return aliases;
   }
   pageFiles(layer = "wiki") {
@@ -29012,19 +29023,19 @@ var Store = class {
     }
     return pages;
   }
-  publishedFile(key) {
-    const matches = directories.map((dir) => `wiki/${dir}/${key}.md`).filter((file2) => exists(this.resolve(file2)));
+  publishedFile(key2) {
+    const matches = directories.map((dir) => `wiki/${dir}/${key2}.md`).filter((file2) => exists(this.resolve(file2)));
     if (matches.length > 1) fail("E_SCHEMA_VIOLATION", "Duplicate slugs in wiki/.");
     return matches[0];
   }
-  publishedPage(key) {
-    const file2 = this.publishedFile(key);
+  publishedPage(key2) {
+    const file2 = this.publishedFile(key2);
     return file2 ? parsePage(file2, this.read(file2)) : void 0;
   }
   stagingFor(slugs, aliases) {
     const keys = new Set(slugs.map((value) => canonical(value, aliases)));
     const candidates = [...keys, ...Object.keys(aliases).filter((value) => keys.has(canonical(value, aliases)))];
-    return candidates.map((key) => `staging/${key}.md`).sort(byPath).flatMap((file2) => {
+    return candidates.map((key2) => `staging/${key2}.md`).sort(byPath).flatMap((file2) => {
       const text = this.read(file2);
       return text === void 0 ? [] : [parseStaging(file2, text)];
     });
@@ -29101,10 +29112,10 @@ function indexFiles(pages) {
   }
   const groups = /* @__PURE__ */ new Map();
   for (const page of sorted) {
-    const key = `${page.path.split("/")[1]}/${page.data.type}`;
-    const group = groups.get(key) ?? [];
+    const key2 = `${page.path.split("/")[1]}/${page.data.type}`;
+    const group = groups.get(key2) ?? [];
     group.push(page);
-    groups.set(key, group);
+    groups.set(key2, group);
   }
   const chapterRow = (entry, base) => `- [${entry.label}](${path.posix.relative(base, entry.path)})`;
   let chapters = [];
@@ -29157,38 +29168,6 @@ function planLog(store, changes, now, action) {
   changes.set("log.md", markdown(logHeading, rows));
 }
 
-// plugin/src/context-provider.ts
-function contextProvider(store) {
-  const id = "knowledge-wiki-index";
-  const version2 = "1";
-  const priority = 50;
-  const guide = "Use wiki_search, wiki_read and wiki_trace for details and sources.";
-  return {
-    id,
-    version: version2,
-    phase: "extensions",
-    priority,
-    required: false,
-    timeoutMs: 1e3,
-    async collect() {
-      const background = [];
-      const result = { providerId: id, version: version2, prompt: [], background, tools: [], relevantTurnIds: [] };
-      if (!store.initialized() || store.pending()) return result;
-      const header = store.read(topicMap) ?? store.read("index.md");
-      const rows = header ? lines(header) : [];
-      if (rows.length === INDEX_LIMIT) rows[0] = `${rows[0]} \u2014 ${guide}`;
-      else rows.unshift(guide);
-      const text = rows.length <= INDEX_LIMIT && header ? rows.join("\n") : `# Wiki index needs rebuilding
-The stored catalog is missing or exceeds 150 lines. ${guide}`;
-      background.push({ id, source: id, priority, text, required: false });
-      return result;
-    }
-  };
-}
-
-// plugin/src/worker.ts
-import { Worker, parentPort, workerData } from "node:worker_threads";
-
 // plugin/src/tools.ts
 import { existsSync as existsSync2, readFileSync as readFileSync4 } from "node:fs";
 import path7 from "node:path";
@@ -29221,7 +29200,7 @@ function planGitIgnore(store, changes) {
   if (missing.length) changes.set(".gitignore", before + (before && !before.endsWith("\n") ? "\n" : "") + missing.join("\n") + "\n");
 }
 function git(store, args, options = {}) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key2]) => !/^GIT_/i.test(key2)));
   const result = spawnSync("git", [
     "-C",
     store.root,
@@ -29787,10 +29766,10 @@ function lint(store, now, warnDays, pageSlug, signal) {
     path: ".",
     detail: `${uncommitted.length} controlled Wiki file(s) have uncommitted changes.`
   });
-  function resolveTarget(key) {
-    if (!pageSlug || bySlug.has(key)) return bySlug.get(key);
+  function resolveTarget(key2) {
+    if (!pageSlug || bySlug.has(key2)) return bySlug.get(key2);
     try {
-      return store.publishedPage(key);
+      return store.publishedPage(key2);
     } catch (error62) {
       if (!(error62 instanceof WikiError)) throw error62;
     }
@@ -29832,9 +29811,9 @@ function lint(store, now, warnDays, pageSlug, signal) {
   for (const { data } of pages) {
     for (const item of data.sources) {
       const facts = data.entries.filter((entry) => cites(entry, item));
-      const key = sourceKey(item);
-      if (!facts.length || facts.some((entry) => !entry.valid_to || entry.valid_to > today)) sourceUsage.set(key, "active");
-      else if (!sourceUsage.has(key)) sourceUsage.set(key, "historical");
+      const key2 = sourceKey(item);
+      if (!facts.length || facts.some((entry) => !entry.valid_to || entry.valid_to > today)) sourceUsage.set(key2, "active");
+      else if (!sourceUsage.has(key2)) sourceUsage.set(key2, "historical");
     }
   }
   const manifest = pageSlug ? { files: [] } : store.manifest();
@@ -29843,8 +29822,8 @@ function lint(store, now, warnDays, pageSlug, signal) {
     for (const filename of store.pageFiles("_archive")) {
       try {
         for (const item of parsePage(filename, store.read(filename)).data.sources) {
-          const key = sourceKey(item);
-          if (unknownDrift.delete(key)) sourceUsage.set(key, "historical");
+          const key2 = sourceKey(item);
+          if (unknownDrift.delete(key2)) sourceUsage.set(key2, "historical");
         }
       } catch (error62) {
         if (!(error62 instanceof WikiError)) throw error62;
@@ -29962,10 +29941,10 @@ function activityCount({ rows, raw, state }) {
   return changedFiles + (state ? logActivity(rows, state) : rows.length);
 }
 function dreamStatus(store, config2, now) {
-  const snapshot = activitySnapshot(store);
-  const { state } = snapshot;
+  const snapshot2 = activitySnapshot(store);
+  const { state } = snapshot2;
   const hours = state ? (now.getTime() - Date.parse(state.last_dream_at)) / 36e5 : null;
-  const activity = activityCount(snapshot);
+  const activity = activityCount(snapshot2);
   const report = lint(store, now, config2.freshnessWarnDays);
   const affected = (code) => [...new Set(report.issues.filter((issue2) => issue2.code === code).map((issue2) => path4.posix.basename(issue2.path, ".md")))].sort(byPath);
   return {
@@ -29987,11 +29966,11 @@ function dreamCheckpoint(store, input2, now, redact) {
   const action = `dream summary=${JSON.stringify(summary)} actions_taken=${JSON.stringify(actions_taken)}`;
   redact(summary);
   redact(action);
-  const snapshot = activitySnapshot(store);
-  const { state, rows, raw, log } = snapshot;
+  const snapshot2 = activitySnapshot(store);
+  const { state, rows, raw, log } = snapshot2;
   const changes = /* @__PURE__ */ new Map();
   planGitIgnore(store, changes);
-  if (state?.summary === summary && json2(state.actions_taken ?? {}) === json2(actions_taken) && activityCount(snapshot) === 0 && log.includes(`- ${state.last_dream_at} ${action}`)) {
+  if (state?.summary === summary && json2(state.actions_taken ?? {}) === json2(actions_taken) && activityCount(snapshot2) === 0 && log.includes(`- ${state.last_dream_at} ${action}`)) {
     return store.commit(changes, () => ({ checkpointed: false, last_dream_at: state.last_dream_at }));
   }
   const last_dream_at = now.toISOString();
@@ -30020,9 +29999,9 @@ function summarizeRaw(text) {
       body = parsed.body;
       if (parsed.data && typeof parsed.data === "object") {
         const meta3 = parsed.data;
-        for (const key of ["title", "category", "event", "status", "source_type"]) {
-          const value = meta3[key];
-          if (typeof value === "string" && value.trim()) parts.push(`${key}=${value.trim()}`);
+        for (const key2 of ["title", "category", "event", "status", "source_type"]) {
+          const value = meta3[key2];
+          if (typeof value === "string" && value.trim()) parts.push(`${key2}=${value.trim()}`);
         }
       }
     } catch {
@@ -30193,8 +30172,8 @@ function auditReason(value, redact) {
   redact(detail);
   return detail;
 }
-function requirePage(pages, key, aliases) {
-  return pages.find((page) => page.data.slug === key && page.data.status !== "proposed" && canonical(key, aliases) === key) ?? fail("E_NOT_FOUND", "A canonical published Wiki page is required.", { slug: key });
+function requirePage(pages, key2, aliases) {
+  return pages.find((page) => page.data.slug === key2 && page.data.status !== "proposed" && canonical(key2, aliases) === key2) ?? fail("E_NOT_FOUND", "A canonical published Wiki page is required.", { slug: key2 });
 }
 function requireRevision(page, expected) {
   if (page.data.rev !== expected) fail("E_REV_CONFLICT", "The page revision changed.", {
@@ -30204,10 +30183,10 @@ function requireRevision(page, expected) {
 }
 var wikiToken = /\[\[([a-z0-9-]+)(?:\|([^\]\r\n]+))?\]\]([ \t]*\(archived\))?/gi;
 function rewriteLinks(text, change) {
-  return text.replace(wikiToken, (link, key, label) => {
-    const target = change(key.toLowerCase());
+  return text.replace(wikiToken, (link, key2, label) => {
+    const target = change(key2.toLowerCase());
     if (target === void 0) return link;
-    if (target === null) return label ?? key;
+    if (target === null) return label ?? key2;
     return label ? `[[${target}|${label}]]` : `[[${target}]]`;
   });
 }
@@ -30221,10 +30200,10 @@ function rewriteBody(text, change) {
 }
 function addLinks(body, targets, aliases) {
   const linked = new Set(wikiLinks(body, aliases));
-  const added = [...new Set(targets)].filter((key) => !linked.has(key));
+  const added = [...new Set(targets)].filter((key2) => !linked.has(key2));
   return added.length ? `${body.trimEnd()}
 
-${added.map((key) => `- [[${key}]]`).join("\n")}
+${added.map((key2) => `- [[${key2}]]`).join("\n")}
 ` : body;
 }
 function revise(page, now, data, body) {
@@ -30251,10 +30230,10 @@ function planRepair(input2, { store, now, redact }) {
   const nextAliases = { ...aliases, ...input2.register_aliases };
   if (registrations.length) {
     const reserved = new Set([...pages, ...store.pages("_archive"), ...store.staging()].map((page2) => page2.data.slug));
-    for (const [key] of registrations) {
-      const target = canonical(key, nextAliases);
-      if (reserved.has(key) || Object.hasOwn(aliases, key) && canonical(key, aliases) !== target) {
-        fail("E_SCHEMA_VIOLATION", "An alias conflicts with an existing Wiki slug or mapping.", { slug: key });
+    for (const [key2] of registrations) {
+      const target = canonical(key2, nextAliases);
+      if (reserved.has(key2) || Object.hasOwn(aliases, key2) && canonical(key2, aliases) !== target) {
+        fail("E_SCHEMA_VIOLATION", "An alias conflicts with an existing Wiki slug or mapping.", { slug: key2 });
       }
       requirePage(pages, target, nextAliases);
     }
@@ -30264,7 +30243,7 @@ function planRepair(input2, { store, now, redact }) {
       }
     }
   }
-  const change = (key) => replacements.get(key);
+  const change = (key2) => replacements.get(key2);
   const body = addLinks(rewriteBody(old.body, change), additions, nextAliases);
   const entries = old.data.entries.map((entry) => ({ ...entry, claim: rewriteLinks(entry.claim, change) }));
   const aliasChange = json2(aliases) !== json2(nextAliases);
@@ -30308,8 +30287,8 @@ function mergeFacts(target, source2) {
   const added = [];
   let next = 1;
   for (const entry of source2) {
-    const key = sourceKey(entry);
-    const duplicate = key === void 0 ? void 0 : seen.get(key);
+    const key2 = sourceKey(entry);
+    const duplicate = key2 === void 0 ? void 0 : seen.get(key2);
     if (duplicate !== void 0) {
       mapped.set(entry.id, duplicate);
       continue;
@@ -30322,7 +30301,7 @@ function mergeFacts(target, source2) {
     }
     used.add(id);
     mapped.set(entry.id, id);
-    if (key !== void 0) seen.set(key, id);
+    if (key2 !== void 0) seen.set(key2, id);
     added.push(entry);
   }
   return [...target, ...added.map(({ id, conflict_with, ...entry }) => ({
@@ -30344,12 +30323,12 @@ function planMerge(input2, { store, now, redact }) {
   const destination = `_archive/${source_slug}.md`;
   if (store.read(destination) !== void 0) fail("E_ARCHIVED", "Archive destination already exists.");
   const nextAliases = { ...aliases, [source_slug]: target_slug };
-  for (const key of Object.keys(aliases)) {
-    if (canonical(key, aliases) === source_slug) nextAliases[key] = target_slug;
+  for (const key2 of Object.keys(aliases)) {
+    if (canonical(key2, aliases) === source_slug) nextAliases[key2] = target_slug;
   }
   const schema = store.schema();
   const archived = new Set(store.pages("_archive").map((page) => page.data.slug));
-  const redirect = (key) => canonical(key, aliases) === source_slug ? target_slug : void 0;
+  const redirect = (key2) => canonical(key2, aliases) === source_slug ? target_slug : void 0;
   const rekey = (entry) => ({ ...entry, claim: rewriteLinks(entry.claim, redirect) });
   const entries = mergeFacts(target.data.entries.map(rekey), source2.data.entries.map(rekey));
   const sources = [...new Map([...target.data.sources, ...source2.data.sources].map((item) => [`${item.path}#${item.sha256}`, item])).values()].sort((a, b) => byPath(a.path, b.path) || byPath(a.sha256, b.sha256));
@@ -30365,7 +30344,7 @@ function planMerge(input2, { store, now, redact }) {
   };
   const merged = revise(target, now, data, rewriteBody(target.body, redirect));
   checkWhitelists(merged.data, schema);
-  const sourceLinks = wikiLinks(source2.body, nextAliases).filter((key) => key !== target_slug);
+  const sourceLinks = wikiLinks(source2.body, nextAliases).filter((key2) => key2 !== target_slug);
   merged.body = addLinks(renderPage(merged.data, merged.body, nextAliases, archived), sourceLinks, nextAliases);
   const changes = /* @__PURE__ */ new Map([[destination, store.read(source2.path)], [source2.path, null]]);
   changes.set(target.path, checkedContent(merged, redact));
@@ -30557,9 +30536,9 @@ var SearchIndex = class {
       }))
     };
   }
-  remove(path9, kind) {
-    if (this.engine === "fts5-bm25") this.db.prepare(`DELETE FROM ${kind}_fts WHERE path = ?`).run(path9);
-    this.db.prepare("DELETE FROM documents WHERE path = ?").run(path9);
+  remove(path10, kind) {
+    if (this.engine === "fts5-bm25") this.db.prepare(`DELETE FROM ${kind}_fts WHERE path = ?`).run(path10);
+    this.db.prepare("DELETE FROM documents WHERE path = ?").run(path10);
   }
   // Rebuild starts with empty tables. Deleting by UNINDEXED path before each
   // insert would scan a growing FTS table once for every source file.
@@ -30585,9 +30564,9 @@ var SearchIndex = class {
     }
   }
   putPage(page, aliases, recall) {
-    const { data, path: path9, body } = page;
+    const { data, path: path10, body } = page;
     this.put({
-      path: path9,
+      path: path10,
       kind: "wiki",
       slug: data.slug,
       title: data.title,
@@ -30642,7 +30621,7 @@ var SearchIndex = class {
   updatePages(removed, pages, aliases, recalls) {
     this.transaction(() => {
       const affected = [...removed, ...pages];
-      for (const path9 of new Set(affected.map((page) => page.path))) this.remove(path9, "wiki");
+      for (const path10 of new Set(affected.map((page) => page.path))) this.remove(path10, "wiki");
       for (const slug2 of new Set(affected.map((page) => page.data.slug))) this.removeEdges(slug2);
       for (const page of pages) this.putPage(page, aliases, Object.hasOwn(recalls, page.data.slug) ? recalls[page.data.slug] : void 0);
     });
@@ -30704,8 +30683,8 @@ var SearchIndex = class {
   }
   updateRecalls(recalls) {
     this.transaction(() => {
-      const update = this.db.prepare("UPDATE documents SET last_recalled_at = ?, recall_count = ? WHERE slug = ?");
-      for (const [slug2, data] of recalls) update.run(data.last_recalled_at, data.recall_count, slug2);
+      const update2 = this.db.prepare("UPDATE documents SET last_recalled_at = ?, recall_count = ? WHERE slug = ?");
+      for (const [slug2, data] of recalls) update2.run(data.last_recalled_at, data.recall_count, slug2);
     });
   }
 };
@@ -30828,27 +30807,27 @@ var Wiki = class {
       index.close();
     }
   }
-  readIndexedPage(key, aliases) {
+  readIndexedPage(key2, aliases) {
     if (!existsSync2(this.store.resolve(".wiki-index.sqlite"))) return void 0;
     try {
       return this.withIndex((index) => {
         if (!index.ready(aliases)) return void 0;
-        const pathCandidate = index.lookupWikiPath(key);
+        const pathCandidate = index.lookupWikiPath(key2);
         if (!pathCandidate) {
           for (const dir of directories) {
-            if (this.store.read(`wiki/${dir}/${key}.md`) !== void 0) return void 0;
+            if (this.store.read(`wiki/${dir}/${key2}.md`) !== void 0) return void 0;
           }
-          fail("E_NOT_FOUND", "Published Wiki page not found.", { slug: key });
+          fail("E_NOT_FOUND", "Published Wiki page not found.", { slug: key2 });
         }
         const rawPageText = this.store.read(pathCandidate);
         if (rawPageText === void 0) return void 0;
         const page = parsePage(pathCandidate, rawPageText);
-        if (page.data.slug !== key) return void 0;
+        if (page.data.slug !== key2) return void 0;
         return {
           page,
           rawPageText,
           graph: {
-            ...index.inboundGraph(key),
+            ...index.inboundGraph(key2),
             outbound_relations: pageEdges(page, aliases).relations
           }
         };
@@ -30927,8 +30906,8 @@ var Wiki = class {
           return this.search(validate2(searchInput, input2), now);
         case "wiki_read": {
           const aliases = store.aliases();
-          const key = canonical(validate2(readInput, input2).slug, aliases);
-          const indexed = this.readIndexedPage(key, aliases);
+          const key2 = canonical(validate2(readInput, input2).slug, aliases);
+          const indexed = this.readIndexedPage(key2, aliases);
           let page;
           let rawPageText;
           let graph;
@@ -30938,7 +30917,7 @@ var Wiki = class {
             graph = indexed.graph;
           } else {
             const pages = store.pages();
-            page = pages.find((item) => item.data.slug === key) ?? fail("E_NOT_FOUND", "Published Wiki page not found.", { slug: key });
+            page = pages.find((item) => item.data.slug === key2) ?? fail("E_NOT_FOUND", "Published Wiki page not found.", { slug: key2 });
             rawPageText = store.read(page.path);
             graph = graphContext(page, pages, aliases);
           }
@@ -31050,12 +31029,12 @@ var Wiki = class {
   upsert(input2, now) {
     const store = this.store;
     const aliases = store.aliases();
-    const key = canonical(input2.slug, aliases);
+    const key2 = canonical(input2.slug, aliases);
     const published = store.pages();
     const staged = store.staging().filter((item) => "body" in item);
-    const matches = [...published, ...staged].filter((page2) => page2.data.slug === key);
-    if (matches.length > 1 || [...published, ...staged].some((page2) => page2.data.slug !== key && canonical(page2.data.slug, aliases) === key)) {
-      fail("E_SCHEMA_VIOLATION", "Existing pages collide with the canonical slug. Resolve aliases before writing.", { slug: key });
+    const matches = [...published, ...staged].filter((page2) => page2.data.slug === key2);
+    if (matches.length > 1 || [...published, ...staged].some((page2) => page2.data.slug !== key2 && canonical(page2.data.slug, aliases) === key2)) {
+      fail("E_SCHEMA_VIOLATION", "Existing pages collide with the canonical slug. Resolve aliases before writing.", { slug: key2 });
     }
     const old = matches[0];
     const archived = new Set(store.pages("_archive").map((page2) => page2.data.slug));
@@ -31078,22 +31057,22 @@ var Wiki = class {
   }
   async publishedTarget(value, signal) {
     const aliases = this.store.aliases();
-    const key = canonical(value, aliases);
+    const key2 = canonical(value, aliases);
     const pages = await this.store.readPublishedPages(signal);
     signal?.throwIfAborted();
-    if (pages.some((page) => page.data.slug !== key && canonical(page.data.slug, aliases) === key)) {
-      fail("E_SCHEMA_VIOLATION", "Existing pages collide with the canonical slug. Resolve aliases before writing.", { slug: key });
+    if (pages.some((page) => page.data.slug !== key2 && canonical(page.data.slug, aliases) === key2)) {
+      fail("E_SCHEMA_VIOLATION", "Existing pages collide with the canonical slug. Resolve aliases before writing.", { slug: key2 });
     }
-    return { aliases, key, pages, old: pages.find((page) => page.data.slug === key) };
+    return { aliases, key: key2, pages, old: pages.find((page) => page.data.slug === key2) };
   }
   async stage(input2, now, signal) {
     const store = this.store;
     const aliases = store.aliases();
-    const key = canonical(input2.slug, aliases);
-    if (Object.keys(aliases).some((alias) => canonical(alias, aliases) === key && store.publishedFile(alias))) {
-      fail("E_SCHEMA_VIOLATION", "Existing pages collide with the canonical slug. Resolve aliases before writing.", { slug: key });
+    const key2 = canonical(input2.slug, aliases);
+    if (Object.keys(aliases).some((alias) => canonical(alias, aliases) === key2 && store.publishedFile(alias))) {
+      fail("E_SCHEMA_VIOLATION", "Existing pages collide with the canonical slug. Resolve aliases before writing.", { slug: key2 });
     }
-    const old = store.publishedPage(key);
+    const old = store.publishedPage(key2);
     const {
       base_rev: expected_rev,
       entries,
@@ -31102,16 +31081,16 @@ var Wiki = class {
       remove_entry_ids,
       ...proposal
     } = input2;
-    const destination = `staging/${key}.md`;
-    const existingStaged = store.stagingFor([key], aliases)[0];
+    const destination = `staging/${key2}.md`;
+    const existingStaged = store.stagingFor([key2], aliases)[0];
     if (patch_entries && replace_existing) {
       fail("E_SCHEMA_VIOLATION", "Choose either patch_entries or replace_existing, not both.");
     }
     if (patch_entries && !existingStaged) {
-      fail("E_NOT_FOUND", "No pending staging proposal found to patch.", { slug: key });
+      fail("E_NOT_FOUND", "No pending staging proposal found to patch.", { slug: key2 });
     }
     if (existingStaged && !replace_existing && !patch_entries) {
-      fail("E_STAGING_EXISTS", "This slug already has a pending proposal.", { slug: key });
+      fail("E_STAGING_EXISTS", "This slug already has a pending proposal.", { slug: key2 });
     }
     let mergedProposal = proposal;
     let additions = entries.map(parseSourcedEntry);
@@ -31183,7 +31162,7 @@ var Wiki = class {
     if (existingStaged && existingStaged.path !== destination) {
       store.commit(/* @__PURE__ */ new Map([[existingStaged.path, null], [destination, content]]), () => void 0);
     } else store.write(destination, content);
-    return { slug: key, base_rev, status: data.status, path: destination };
+    return { slug: key2, base_rev, status: data.status, path: destination };
   }
   listStaging(input2 = {}) {
     const store = this.store;
@@ -31192,9 +31171,9 @@ var Wiki = class {
     return { staging: items.map((item) => {
       const { data } = item;
       const base_rev = "base_rev" in data ? data.base_rev : 0;
-      const key = canonical(data.slug, aliases);
-      const current_rev = store.publishedPage(key)?.data.rev ?? 0;
-      const stale = base_rev !== current_rev || key !== data.slug;
+      const key2 = canonical(data.slug, aliases);
+      const current_rev = store.publishedPage(key2)?.data.rev ?? 0;
+      const stale = base_rev !== current_rev || key2 !== data.slug;
       const raw_paths = [...new Set(data.sources.map((source2) => source2.path))];
       const has_conflict = "has_conflict" in data ? data.has_conflict : hasOpenConflicts(data.entries);
       if (input2.summary_only) {
@@ -31231,9 +31210,9 @@ var Wiki = class {
   }
   async promote(input2, now, signal, traced) {
     const store = this.store;
-    const { aliases, key, pages, old } = await this.publishedTarget(input2.slug, signal);
-    const filename = `staging/${key}.md`;
-    const text = store.read(filename) ?? fail("E_NOT_FOUND", "Staging proposal not found.", { slug: key });
+    const { aliases, key: key2, pages, old } = await this.publishedTarget(input2.slug, signal);
+    const filename = `staging/${key2}.md`;
+    const text = store.read(filename) ?? fail("E_NOT_FOUND", "Staging proposal not found.", { slug: key2 });
     const staged = parseStaging(filename, text);
     const { data } = staged;
     if (traced) {
@@ -31241,8 +31220,8 @@ var Wiki = class {
       const missing = [...new Set(data.entries.map((entry) => entry.source_ref.split("#")[0]).filter((p) => p.startsWith("raw/") && !seen.has(p)))];
       if (missing.length) throw new WikiError(
         "E_VERIFY_TRACE_REQUIRED",
-        `Trace every cited raw source with wiki_trace before promoting ${key}: ${missing.join(", ")}`,
-        { slug: key, missing_sources: missing }
+        `Trace every cited raw source with wiki_trace before promoting ${key2}: ${missing.join(", ")}`,
+        { slug: key2, missing_sources: missing }
       );
     }
     const base = "base_rev" in data ? data.base_rev : 0;
@@ -31261,7 +31240,7 @@ var Wiki = class {
     const { title: title2, type, tags, trust_tier, confidence: confidence2, sources, relations } = data;
     const links = "links" in data ? data.links : "body" in staged ? wikiLinks(customBody(staged.body), aliases) : [];
     const page = this.reviewedPage({
-      slug: key,
+      slug: key2,
       expected_rev: actual,
       title: title2,
       type,
@@ -31275,22 +31254,22 @@ var Wiki = class {
     }, old, aliases, now, digests);
     if (input2.verification_note) this.redact(input2.verification_note);
     const detail = input2.verification_note ? ` verification_note=${JSON.stringify(input2.verification_note)}` : "";
-    return this.writeReviewedPage(page, old, pages, now, `promote ${key} rev=${page.data.rev}${detail}`, filename);
+    return this.writeReviewedPage(page, old, pages, now, `promote ${key2} rev=${page.data.rev}${detail}`, filename);
   }
   reject(input2, now) {
     const store = this.store;
     const requested = `staging/${input2.slug}.md`;
-    const key = store.read(requested) === void 0 ? canonical(input2.slug, store.aliases()) : input2.slug;
-    const filename = `staging/${key}.md`;
-    if (store.read(filename) === void 0) fail("E_NOT_FOUND", "Staging proposal not found.", { slug: key });
+    const key2 = store.read(requested) === void 0 ? canonical(input2.slug, store.aliases()) : input2.slug;
+    const filename = `staging/${key2}.md`;
+    if (store.read(filename) === void 0) fail("E_NOT_FOUND", "Staging proposal not found.", { slug: key2 });
     this.redact(input2.reason);
     const changes = /* @__PURE__ */ new Map([[filename, null]]);
-    planLog(store, changes, now, `reject ${key} reason=${JSON.stringify(input2.reason)}`);
-    return store.commit(changes, () => ({ slug: key, rejected: true }));
+    planLog(store, changes, now, `reject ${key2} reason=${JSON.stringify(input2.reason)}`);
+    return store.commit(changes, () => ({ slug: key2, rejected: true }));
   }
   async resolveConflict(input2, now, signal) {
-    const { aliases, key, pages, old } = await this.publishedTarget(input2.slug, signal);
-    if (!old) fail("E_NOT_FOUND", "Published Wiki page not found.", { slug: key });
+    const { aliases, key: key2, pages, old } = await this.publishedTarget(input2.slug, signal);
+    if (!old) fail("E_NOT_FOUND", "Published Wiki page not found.", { slug: key2 });
     if (old.data.rev !== input2.expected_rev) {
       fail("E_REV_CONFLICT", "The page revision changed.", { actual_rev: old.data.rev });
     }
@@ -31301,7 +31280,7 @@ var Wiki = class {
     }
     const resolved = { ...old, data: { ...old.data, entries: old.data.entries.map((entry) => entry === loser ? { ...entry, valid_to: input2.resolved_on } : entry) } };
     const entries = input2.resolution_entry ? [parseSourcedEntry(input2.resolution_entry)] : [];
-    const page = this.reviewedPage({ slug: key, expected_rev: input2.expected_rev, entries }, resolved, aliases, now);
+    const page = this.reviewedPage({ slug: key2, expected_rev: input2.expected_rev, entries }, resolved, aliases, now);
     if (input2.resolution_note) this.redact(input2.resolution_note);
     const detail = input2.resolution_note ? ` resolution_note=${JSON.stringify(input2.resolution_note)}` : "";
     return this.writeReviewedPage(
@@ -31309,7 +31288,7 @@ var Wiki = class {
       old,
       pages,
       now,
-      `resolve_conflict ${key} rev=${page.data.rev} winner=${winner.id} superseded=${loser.id} resolved_on=${input2.resolved_on}${detail}`
+      `resolve_conflict ${key2} rev=${page.data.rev} winner=${winner.id} superseded=${loser.id} resolved_on=${input2.resolved_on}${detail}`
     );
   }
   reviewedPage(input2, old, aliases, now, expectedDigests) {
@@ -31372,9 +31351,9 @@ var Wiki = class {
           if (hit.slug === null) continue;
           hit.last_recalled_at = now.toISOString();
           hit.recall_count++;
-          const update = { last_recalled_at: hit.last_recalled_at, recall_count: hit.recall_count };
-          Object.defineProperty(recalls, hit.slug, { value: update, enumerable: true, configurable: true, writable: true });
-          fresh.set(hit.slug, update);
+          const update2 = { last_recalled_at: hit.last_recalled_at, recall_count: hit.recall_count };
+          Object.defineProperty(recalls, hit.slug, { value: update2, enumerable: true, configurable: true, writable: true });
+          fresh.set(hit.slug, update2);
         }
         if (fresh.size) {
           this.store.writeRecalls(recalls);
@@ -31396,17 +31375,17 @@ var Wiki = class {
   archive(input2, now) {
     const store = this.store;
     const aliases = store.aliases();
-    const key = canonical(input2.slug, aliases);
+    const key2 = canonical(input2.slug, aliases);
     const pages = store.pages();
-    const page = pages.find((item) => item.data.slug === key) ?? fail("E_NOT_FOUND", "Published Wiki page not found.", { slug: key });
+    const page = pages.find((item) => item.data.slug === key2) ?? fail("E_NOT_FOUND", "Published Wiki page not found.", { slug: key2 });
     if (input2.expected_rev !== void 0 && input2.expected_rev !== page.data.rev) {
       fail("E_REV_CONFLICT", "The page revision changed.", { actual_rev: page.data.rev });
     }
     const detail = auditReason(input2.reason, this.redact);
-    const destination = `_archive/${key}.md`;
+    const destination = `_archive/${key2}.md`;
     if (store.read(destination) !== void 0) fail("E_ARCHIVED", "Archive destination already exists.");
     const changes = /* @__PURE__ */ new Map([[destination, store.read(page.path)], [page.path, null]]);
-    const archived = /* @__PURE__ */ new Set([key]);
+    const archived = /* @__PURE__ */ new Set([key2]);
     const modified = [];
     const remaining = pages.filter((item) => item !== page).map((item) => {
       const tagged = markArchivedLinks(item.body, aliases, archived);
@@ -31418,12 +31397,12 @@ var Wiki = class {
       return updated;
     });
     planIndex(store, changes, remaining);
-    planLog(store, changes, now, `archive ${key} rev=${page.data.rev}${detail}`);
+    planLog(store, changes, now, `archive ${key2} rev=${page.data.rev}${detail}`);
     this.withIndex((index) => {
       this.openAliases(index);
       store.commit(changes, () => index.updatePages([page], modified, aliases, store.recalls()));
     });
-    return { slug: key, path: destination, marked_pages: modified.length };
+    return { slug: key2, path: destination, marked_pages: modified.length };
   }
 };
 function errorOutcome(error62, unknownEffect = false) {
@@ -31466,7 +31445,281 @@ function toolDefinition(name, pluginId) {
   };
 }
 
+// plugin/src/library.ts
+var namePattern = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+var libraryName = external_exports.string().regex(namePattern).refine(
+  (n) => !["local", "default", "constructor", "prototype", "con", "prn", "aux", "nul"].includes(n) && !/^(?:com|lpt)[1-9]$/.test(n)
+);
+var registrySchema = external_exports.strictObject({
+  version: external_exports.literal(1),
+  libraries: external_exports.record(
+    libraryName,
+    external_exports.string().refine((v) => path8.isAbsolute(v) && !/[\p{Cc}\p{Cf}]/u.test(v))
+  ),
+  selections: external_exports.record(external_exports.string().regex(/^[a-f0-9]{64}$/), external_exports.union([libraryName, external_exports.literal("local")]))
+});
+function key(workspace) {
+  const dir = realpathSync2(workspace);
+  return createHash2("sha256").update(process.platform === "win32" ? dir.toLowerCase() : dir).digest("hex");
+}
+function registryFile(home) {
+  return path8.join(home, "knowledge", "libraries.json");
+}
+function wikiHome() {
+  return path8.resolve(process.env.SATURN_HOME?.trim() || path8.join(os.homedir(), ".saturn"));
+}
+var LibraryError = class extends Error {
+};
+function readRegistry(home) {
+  const filename = registryFile(home);
+  if (!existsSync3(filename)) return { version: 1, libraries: {}, selections: {} };
+  try {
+    const info = lstatSync3(filename);
+    if (!info.isFile() || info.nlink !== 1 || info.size > 1024 * 1024) throw new Error();
+    return registrySchema.parse(JSON.parse(readFileSync5(filename, "utf8")));
+  } catch {
+    throw new LibraryError("\u77E5\u8BC6\u5E93\u914D\u7F6E\u635F\u574F\uFF0C\u8BF7\u68C0\u67E5 SATURN_HOME/knowledge/libraries.json\u3002");
+  }
+}
+function validRoot(directory) {
+  try {
+    if (lstatSync3(directory).isDirectory() && realpathSync2(directory) === directory) return directory;
+  } catch {
+  }
+  throw new LibraryError("\u77E5\u8BC6\u5E93\u76EE\u5F55\u4E0D\u53EF\u7528\uFF0C\u5DF2\u505C\u6B62\u8BBF\u95EE\u3002\u8BF7\u68C0\u67E5\u8DEF\u5F84\u6216\u4F7F\u7528 /wiki reset\u3002");
+}
+function selectedWikiRoot(workspace, configured, home = wikiHome()) {
+  const registry2 = readRegistry(home);
+  const selected = Object.keys(registry2.selections).length ? registry2.selections[key(workspace)] : void 0;
+  if (!selected) return path8.resolve(workspace, configured ?? ".saturn-wiki");
+  if (selected === "local") return path8.resolve(workspace, ".saturn-wiki");
+  const directory = registry2.libraries[selected];
+  if (!directory) throw new LibraryError("\u6240\u9009\u77E5\u8BC6\u5E93\u672A\u6CE8\u518C\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
+  return validRoot(directory);
+}
+async function update(home, change) {
+  const file2 = registryFile(home);
+  await new Store(path8.dirname(file2)).locked(true, async () => {
+    const registry2 = readRegistry(home);
+    await change(registry2);
+    const data = JSON.stringify(registrySchema.parse(registry2), null, 2) + "\n";
+    if (Buffer.byteLength(data) > 1024 * 1024) throw new LibraryError("\u77E5\u8BC6\u5E93\u914D\u7F6E\u8FC7\u5927\u3002");
+    const tmp = file2 + "." + randomUUID5() + ".tmp";
+    writeFileSync3(tmp, data, { mode: 384, flag: "wx", flush: true });
+    try {
+      renameSync3(tmp, file2);
+    } finally {
+      await rm(tmp, { force: true });
+    }
+  });
+}
+async function snapshot(source2, destination, ui, publish) {
+  const relative = path8.relative(source2.root, realpathSync2(path8.dirname(destination)));
+  if (!path8.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path8.sep))
+    throw new LibraryError("\u4E0D\u80FD\u5BFC\u5165\u5230\u6E90\u5E93\u5185\u3002");
+  const stage = destination + ".import-" + randomUUID5();
+  let count = 0;
+  let lastUpdate = Date.now();
+  const copy = async (relative2) => {
+    const original = source2.resolve(relative2);
+    const target = path8.join(stage, relative2);
+    const info = await stat(original);
+    if (info.isDirectory()) {
+      await mkdir(target, { recursive: true });
+      for (const name of await readdir(original)) {
+        if (/^(?:\.git|\.wiki-lock|\.wiki-transaction\.json|\.wiki-index\.sqlite.*|\.wiki-.*\.tmp.*)$/i.test(
+          name
+        ))
+          continue;
+        await copy(relative2 + "/" + name);
+      }
+    } else {
+      await copyFile(original, target);
+      count++;
+      if (Date.now() - lastUpdate > 15e3) {
+        await ui.notify("\u6B63\u5728\u5BFC\u5165 \xB7 \u5DF2\u590D\u5236 " + count + " \u4E2A\u6587\u4EF6");
+        lastUpdate = Date.now();
+      }
+    }
+  };
+  await mkdir(stage, { mode: 448 });
+  try {
+    await ui.notify("\u6B63\u5728\u590D\u5236\u77E5\u8BC6\u5E93\uFF0C\u539F\u5E93\u5C06\u4FDD\u7559\u3002");
+    await source2.locked(false, async () => {
+      if (source2.pending() || !source2.initialized())
+        throw new LibraryError("\u8BF7\u5148\u5728\u539F\u5E93\u5B8C\u6210\u521D\u59CB\u5316\u6216\u6062\u590D\u4E8B\u52A1\u3002");
+      for (const name of await readdir(source2.root)) {
+        if (!/^(?:raw|wiki|staging|_archive|_meta|SCHEMA\.md|aliases\.json|index\.md|log[^/]*\.md)$/.test(name))
+          continue;
+        await copy(name);
+      }
+    });
+    await ui.notify("\u5DF2\u590D\u5236 " + count + " \u4E2A\u6587\u4EF6\uFF0C\u6B63\u5728\u91CD\u5EFA\u7D22\u5F15\u2026");
+    await new Wiki(stage, { wikiRoot: stage }).run("wiki_rebuild_index", {});
+    await publish(stage);
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
+}
+function setupCommands(api, config2 = {}) {
+  const configured = config2?.wikiRoot;
+  api.registerCommand("wiki", async (ctx) => {
+    try {
+      await manage(ctx, configured);
+    } catch (error62) {
+      await ctx.ui.notify(
+        error62 instanceof LibraryError ? error62.message : "\u64CD\u4F5C\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u76EE\u5F55\u6743\u9650\u3001Wiki \u683C\u5F0F\u548C\u5199\u9501\u3002\u672A\u5207\u6362\u77E5\u8BC6\u5E93\u3002"
+      );
+    }
+  });
+}
+async function manage({ workspaceRoot: workspace, saturnHome: home, args, ui }, configured) {
+  const registry2 = readRegistry(home), workspaceId = key(workspace);
+  const current = registry2.selections[workspaceId] ?? "default";
+  const local = path8.resolve(workspace, ".saturn-wiki");
+  const fallback = path8.resolve(workspace, configured ?? ".saturn-wiki");
+  const paths = new Map([["default", fallback], ["local", local], ...Object.entries(registry2.libraries)]);
+  const library = paths.get(current);
+  const active = library ?? "\u76EE\u5F55\u4E0D\u53EF\u7528";
+  let [action = "", name = "", ...rest] = args.trim().split(/\s+/);
+  if (!action || action === "list") {
+    const entries = [...paths].filter(
+      ([id]) => !(id === "local" && local === fallback && current !== "local")
+    );
+    const choice = await ui.select(
+      "Knowledge Wiki",
+      [
+        ...entries.map(([id, root]) => ({
+          id: "use:" + id,
+          label: id === "default" ? "\u9ED8\u8BA4\u914D\u7F6E" : id === "local" ? "\u5F53\u524D\u5DE5\u4F5C\u533A" : id,
+          meta: root,
+          current: current === id
+        })),
+        { id: "create", label: "+ \u521B\u5EFA\u4E2A\u4EBA\u77E5\u8BC6\u5E93" },
+        { id: "connect", label: "+ \u8FDE\u63A5\u5DF2\u6709\u77E5\u8BC6\u5E93" },
+        { id: "import", label: "+ \u5BFC\u5165\u4E3A\u72EC\u7ACB\u526F\u672C" },
+        { id: "status", label: "\u67E5\u770B\u5F53\u524D\u5E93\u8BE6\u60C5" }
+      ],
+      "\u5F53\u524D \xB7 " + current + "   " + active
+    );
+    if (!choice) return;
+    [action = "", name = ""] = choice.split(":");
+    if (action === "use" && name === current) action = "status";
+  }
+  if (action === "status") {
+    const store = new Store(selectedWikiRoot(workspace, configured, home));
+    const ready = store.initialized();
+    return ui.page(
+      "Knowledge Wiki",
+      [
+        current,
+        store.root,
+        "",
+        ready ? "\u5DF2\u53D1\u5E03  " + store.pageFiles("wiki").length + "    \u5F85\u5BA1\u6838  " + store.pageFiles("staging").length : "\u5C1A\u672A\u521D\u59CB\u5316\uFF0C\u9996\u6B21 Build \u65F6\u521D\u59CB\u5316\u3002"
+      ].join("\n")
+    );
+  }
+  if (action === "reset") {
+    action = "use";
+    name = "default";
+  }
+  if (!["use", "create", "connect", "import"].includes(action))
+    return ui.page(
+      "Knowledge Wiki",
+      "/wiki use <\u540D\u79F0>\n/wiki create <\u540D\u79F0>\n/wiki connect <\u540D\u79F0> <\u7EDD\u5BF9\u8DEF\u5F84>\n/wiki import <\u540D\u79F0> [\u6E90\u5E93\u7EDD\u5BF9\u8DEF\u5F84]\n/wiki status\n/wiki reset"
+    );
+  if (!name) name = (await ui.input("\u77E5\u8BC6\u5E93\u540D\u79F0 \xB7 \u5C0F\u5199\u5B57\u6BCD\u3001\u6570\u5B57\u3001- \u6216 _"))?.trim() ?? "";
+  if (!name) return;
+  if (action === "use") {
+    const target = paths.get(name);
+    if (!target) throw new LibraryError("\u627E\u4E0D\u5230\u77E5\u8BC6\u5E93\uFF0C\u8BF7\u7528 /wiki \u67E5\u770B\u53EF\u7528\u5E93\u3002");
+    if (!await ui.confirm("\u5207\u6362\u6B64\u5DE5\u4F5C\u533A\u5230 " + name + "\uFF1F", target)) return;
+    await update(home, async (next) => {
+      if (name === "default") delete next.selections[workspaceId];
+      else {
+        if (name !== "local" && validRoot(next.libraries[name] ?? "") !== target)
+          throw new LibraryError("\u8DEF\u5F84\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
+        next.selections[workspaceId] = name;
+      }
+    });
+    return ui.notify("\u5F53\u524D\u77E5\u8BC6\u5E93 \xB7 " + name + "  " + target);
+  }
+  if (!libraryName.safeParse(name).success)
+    throw new LibraryError("\u540D\u79F0\u4E0D\u53EF\u7528\uFF0C\u8BF7\u4F7F\u7528\u5C0F\u5199\u5B57\u6BCD\u3001\u6570\u5B57\u3001- \u6216 _\u3002");
+  if (paths.has(name)) throw new LibraryError("\u540C\u540D\u77E5\u8BC6\u5E93\u5DF2\u5B58\u5728\uFF0C\u8BF7\u9009\u62E9\u5176\u4ED6\u540D\u79F0\u3002");
+  const managed = path8.join(home, "knowledge", "libraries", name);
+  let source2;
+  if (action !== "create") {
+    const input2 = (rest.join(" ") || (action === "import" && args.trim() ? local : await ui.input("\u5DF2\u6709 Wiki \u6839\u76EE\u5F55 \xB7 \u7EDD\u5BF9\u8DEF\u5F84")))?.trim().replace(/^"(.*)"$/, "$1");
+    if (!input2) return;
+    if (!path8.isAbsolute(input2) || /[\p{Cc}\p{Cf}]/u.test(input2)) throw new LibraryError("\u8BF7\u8F93\u5165\u7EDD\u5BF9\u8DEF\u5F84\u3002");
+    source2 = realpathSync2(input2);
+    const store = new Store(source2);
+    if (!store.initialized() || store.pending())
+      throw new LibraryError("\u8BF7\u9009\u62E9\u5305\u542B SCHEMA.md \u4E14\u6CA1\u6709\u5F85\u6062\u590D\u4E8B\u52A1\u7684 Wiki \u76EE\u5F55\u3002");
+  }
+  const destination = action === "connect" ? source2 : managed;
+  const title2 = action === "import" ? "\u590D\u5236\u5E76\u5207\u6362\u5230 " : action === "connect" ? "\u8FDE\u63A5\u5E76\u5207\u6362\u5230 " : "\u521B\u5EFA\u5E76\u5207\u6362\u5230 ";
+  if (!await ui.confirm(title2 + name + "\uFF1F", action === "import" ? source2 + " \u2192 " + destination : destination))
+    return;
+  const publish = (stage) => update(home, async (next) => {
+    if (Object.hasOwn(next.libraries, name) || Object.keys(next.libraries).length >= 120)
+      throw new LibraryError("\u540D\u79F0\u51B2\u7A81\u6216\u5DF2\u8FBE\u5230 120 \u4E2A\u5E93\u7684\u4E0A\u9650\u3002");
+    if (action !== "connect") {
+      await mkdir(path8.dirname(managed), { recursive: true });
+      if (existsSync3(managed)) throw new LibraryError("\u76EE\u6807\u76EE\u5F55\u5DF2\u5B58\u5728\uFF0C\u8BF7\u6539\u7528\u8FDE\u63A5\u6216\u66F4\u6362\u540D\u79F0\u3002");
+      if (stage) await rename(stage, managed);
+      else mkdirSync3(managed, { mode: 448 });
+    }
+    next.libraries[name] = realpathSync2(destination);
+    next.selections[workspaceId] = name;
+  });
+  if (action === "import") {
+    if (existsSync3(managed)) throw new LibraryError("\u76EE\u6807\u76EE\u5F55\u5DF2\u5B58\u5728\uFF0C\u8BF7\u6539\u7528\u8FDE\u63A5\u6216\u66F4\u6362\u540D\u79F0\u3002");
+    await mkdir(path8.dirname(managed), { recursive: true });
+    await snapshot(new Store(source2), managed, ui, publish);
+  } else await publish();
+  await ui.notify(
+    "\u5F53\u524D\u77E5\u8BC6\u5E93 \xB7 " + name + "  " + destination + (action === "create" ? " \xB7 \u9996\u6B21 Build \u65F6\u521D\u59CB\u5316" : "")
+  );
+}
+
+// plugin/src/index.ts
+import path9 from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+
+// plugin/src/context-provider.ts
+function contextProvider(initial, select) {
+  const id = "knowledge-wiki-index";
+  const version2 = "1";
+  const priority = 50;
+  const guide = "Use wiki_search, wiki_read and wiki_trace for details and sources.";
+  return {
+    id,
+    version: version2,
+    phase: "extensions",
+    priority,
+    required: false,
+    timeoutMs: 1e3,
+    async collect(input2) {
+      const store = select?.(input2?.runId).store ?? initial;
+      const background = [];
+      const result = { providerId: id, version: version2, prompt: [], background, tools: [], relevantTurnIds: [] };
+      if (!store.initialized() || store.pending()) return result;
+      const header = store.read(topicMap) ?? store.read("index.md");
+      const rows = header ? lines(header) : [];
+      if (rows.length === INDEX_LIMIT) rows[0] = `${rows[0]} \u2014 ${guide}`;
+      else rows.unshift(guide);
+      const text = rows.length <= INDEX_LIMIT && header ? rows.join("\n") : `# Wiki index needs rebuilding
+The stored catalog is missing or exceeds 150 lines. ${guide}`;
+      background.push({ id, source: id, priority, text, required: false });
+      return result;
+    }
+  };
+}
+
 // plugin/src/worker.ts
+import { Worker, parentPort, workerData } from "node:worker_threads";
 var marker = "saturn-knowledge-wiki/v1";
 var servingWiki = parentPort !== null && workerData?.kind === marker;
 if (servingWiki) {
@@ -31476,7 +31729,7 @@ if (servingWiki) {
   check3 = check2;
   let engine;
   let cancelled;
-  const wiki = new Wiki(workerData.root, workerData.config, { onEngine: (value) => {
+  let wiki = new Wiki(workerData.root, workerData.config, { onEngine: (value) => {
     engine = value;
   } });
   wiki.store.beforeWrite = check2;
@@ -31484,6 +31737,12 @@ if (servingWiki) {
     cancelled = task.cancelled;
     engine = void 0;
     try {
+      if (task.wikiRoot && task.wikiRoot !== wiki.store.root) {
+        wiki = new Wiki(workerData.root, { ...workerData.config, wikiRoot: task.wikiRoot }, { onEngine: (value) => {
+          engine = value;
+        } });
+        wiki.store.beforeWrite = check2;
+      }
       const data = await wiki.run(task.name, task.input, { throwIfAborted: check2 }, task.traced);
       if (toolSpecs[task.name].effects === "read") check2();
       let counts;
@@ -31638,13 +31897,34 @@ var index_default = {
   kind: "saturn-registrar",
   apiVersion: 1,
   sdkVersion: "0.1.3-dev.12",
+  setupCommands,
   setup(api, config2 = {}) {
     let lastEngine;
-    const wiki = new Wiki(api.workspaceRoot, config2);
+    const base = new Wiki(api.workspaceRoot, config2);
+    let wiki = base;
+    const runRoots = /* @__PURE__ */ new Map();
+    function select(runId) {
+      const root = selectedWikiRoot(api.workspaceRoot, base.config.wikiRoot);
+      if (runId) {
+        const previous = runRoots.get(runId);
+        if (previous && previous !== root) throw new Error("Wiki changed during the Run.");
+        if (!previous) {
+          if (runRoots.size >= 512) runRoots.delete(runRoots.keys().next().value);
+          runRoots.set(runId, root);
+        }
+      }
+      if (wiki.store.root !== root) {
+        wiki = new Wiki(api.workspaceRoot, { ...base.config, wikiRoot: root });
+        counts = void 0;
+        lastEngine = void 0;
+      }
+      return wiki;
+    }
     let counts;
     const publishStatus = () => {
       if (!api.reportStatus) return;
       try {
+        select();
         const initialized = wiki.store.initialized();
         api.reportStatus({
           ...lastEngine ? { search_engine: lastEngine } : {},
@@ -31666,6 +31946,7 @@ var index_default = {
       api.registerTool(definition, {
         async invoke(input2, context) {
           try {
+            const target = select(context.runId);
             let traced;
             if (name === "wiki_promote_staging" && wiki.config.requireVerifyTrace && api.queryToolExecutions && context.agentSessionId) {
               const settled = await collectSettledTools(api.queryToolExecutions, {
@@ -31675,7 +31956,7 @@ var index_default = {
               traced = settled.filter((record2) => record2.toolName === "wiki_trace" && record2.result?.outcome?.status === "success").map((record2) => extractRawPathFromTraceArgs(record2.arguments)).filter((p) => p !== void 0);
             }
             const reportCounts = Boolean(api.reportStatus) && (!counts || definition.effects !== "read");
-            const reply = await executor.run({ name, input: input2, traced, reportCounts }, context.signal);
+            const reply = await executor.run({ name, input: input2, traced, reportCounts, wikiRoot: target.store.root }, context.signal);
             if ("failure" in reply) {
               if (reply.failure.effect !== "unknown") context.signal.throwIfAborted();
               return reply.failure;
@@ -31688,7 +31969,7 @@ var index_default = {
               }
               if (name === "wiki_dream_checkpoint") dreamCheckpointedRuns.add(context.runId);
             }
-            if (reply.counts || engine && engine !== lastEngine) {
+            if (target === wiki && (reply.counts || engine && engine !== lastEngine)) {
               counts = reply.counts ?? counts;
               lastEngine = engine ?? lastEngine;
               publishStatus();
@@ -31718,15 +31999,16 @@ var index_default = {
       });
     }
     const contextOptions = wiki.config.contextScope === "main" ? { scope: { kind: "role", roles: ["main"] } } : void 0;
-    api.registerContextProvider(contextProvider(wiki.store), contextOptions);
+    api.registerContextProvider(contextProvider(wiki.store, select), contextOptions);
     publishStatus();
     if (wiki.config.completionGuard !== "none") {
       api.registerCompletionGuard?.("knowledge-wiki-completion-guard", async ({ runId }) => {
-        if (!wiki.store.initialized()) return { kind: "allow" };
-        if (wiki.config.completionGuard === "build") {
-          const pendingStaging = wiki.store.pageFiles("staging");
+        const wiki2 = select(runId);
+        if (!wiki2.store.initialized()) return { kind: "allow" };
+        if (wiki2.config.completionGuard === "build") {
+          const pendingStaging = wiki2.store.pageFiles("staging");
           if (pendingStaging.length > 0) {
-            const slugs = pendingStaging.slice(0, 10).map((file2) => path8.basename(file2, ".md")).join(", ");
+            const slugs = pendingStaging.slice(0, 10).map((file2) => path9.basename(file2, ".md")).join(", ");
             return {
               kind: "continue",
               reason: `Pending staging proposals remain unreviewed (${pendingStaging.length}): ${slugs}`,
@@ -31735,7 +32017,7 @@ var index_default = {
           }
           return { kind: "allow" };
         }
-        if (wiki.config.completionGuard === "dream") {
+        if (wiki2.config.completionGuard === "dream") {
           let needsCheckpoint = dreamMutatedRuns.has(runId) && !dreamCheckpointedRuns.has(runId);
           if (api.queryToolExecutions) {
             try {
@@ -31771,13 +32053,14 @@ var index_default = {
     });
   }
 };
-if (!servingWiki && process.argv[1] && path8.resolve(process.argv[1]) === fileURLToPath2(import.meta.url)) {
+if (!servingWiki && process.argv[1] && path9.resolve(process.argv[1]) === fileURLToPath2(import.meta.url)) {
   const [name, input2 = "{}", config2 = "{}"] = process.argv.slice(2);
   try {
     if (!name || !Object.hasOwn(toolSpecs, name)) {
       throw new Error("Usage: node plugin/index.mjs <wiki_tool> [input-json] [config-json]");
     }
-    const wiki = new Wiki(process.cwd(), JSON.parse(config2));
+    const parsed = JSON.parse(config2);
+    const wiki = new Wiki(process.cwd(), { ...parsed, wikiRoot: parsed.wikiRoot ?? selectedWikiRoot(process.cwd()) });
     const result = await wiki.run(name, JSON.parse(input2));
     process.stdout.write(JSON.stringify(result, null, 2) + "\n");
   } catch (error62) {

@@ -4,6 +4,7 @@ import type { ToolName } from './tools.js';
 
 type Task = {
   name: ToolName;
+  wikiRoot?: string;
   input: unknown;
   traced?: string[];
   reportCounts?: boolean;
@@ -19,7 +20,7 @@ if (servingWiki) {
   function check() {
     if (Atomics.load(cancelled, 0)) throw new DOMException('Cancelled', 'AbortError');
   }
-  const wiki = new Wiki(workerData.root, workerData.config, { onEngine: value => { engine = value; } });
+  let wiki = new Wiki(workerData.root, workerData.config, { onEngine: value => { engine = value; } });
   // A synchronous scan cannot process an abort message. Check the shared flag before
   // entering a write transaction and at each yield, never interrupt journal replay.
   wiki.store.beforeWrite = check;
@@ -27,6 +28,10 @@ if (servingWiki) {
     cancelled = task.cancelled;
     engine = undefined;
     try {
+      if (task.wikiRoot && task.wikiRoot !== wiki.store.root) {
+        wiki = new Wiki(workerData.root, { ...workerData.config, wikiRoot: task.wikiRoot }, { onEngine: value => { engine = value; } });
+        wiki.store.beforeWrite = check;
+      }
       const data = await wiki.run(task.name, task.input, { throwIfAborted: check }, task.traced);
       if (toolSpecs[task.name].effects === 'read') check();
       let counts;
