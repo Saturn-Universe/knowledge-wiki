@@ -5,6 +5,21 @@ import { digest, Store } from '../plugin/src/store.js';
 import { Wiki } from '../plugin/src/tools.js';
 import { exampleSource, wikiFixture, workspace } from './helpers.js';
 
+it('verifies a typed Markdown import and deduplicates after reopening the Wiki', async () => {
+  const { root, wiki, store } = await wikiFixture();
+  const input = { id: 'sx1.24000.' + 'c'.repeat(64) };
+  const bytes = Buffer.from('# Build notes\nReady for review.');
+  const sha256 = digest(bytes);
+  const source_ref = 'raw/imports/' + sha256 + '.md';
+  const document = { bytes, sha256 };
+  await expect(wiki.run('wiki_import_artifact', input, undefined, [], document)).resolves.toMatchObject({ source_ref });
+  expect(store.read(source_ref)).toBe(bytes.toString());
+  const restarted = new Wiki(root, {});
+  await expect(restarted.run('wiki_import_artifact', input, undefined, [], document)).resolves.toMatchObject({ source_ref, unchanged: [source_ref] });
+  await expect(restarted.run('wiki_import_artifact', input, undefined, [], { bytes: Buffer.from('changed'), sha256 })).rejects.toMatchObject({ code: 'E_SOURCE_CHANGED' });
+  await expect(restarted.run('wiki_import_artifact', input)).rejects.toMatchObject({ code: 'E_NOT_FOUND' });
+});
+
 const ref = 'raw/ctf/demo/report.md';
 const content = '# Example\nSpecificMarker';
 const receipt = { path: '.saturn-wiki/' + ref, sha256: digest(content) };

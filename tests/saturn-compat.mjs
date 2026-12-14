@@ -22,7 +22,7 @@ const reviewWrites = ['wiki_promote_staging', 'wiki_reject_staging', 'wiki_resol
 const dreamReads = ['wiki_dream_status', 'wiki_list_staging', ...reads];
 const dreamNewWrites = ['wiki_dream_checkpoint', 'wiki_merge_pages', 'wiki_repair_links'];
 const dreamWrites = [...dreamNewWrites, 'wiki_archive', 'wiki_commit', 'wiki_rebuild_index', 'wiki_resolve_conflict', 'wiki_upsert_page'];
-const writes = ['wiki_import_raw', 'wiki_archive', 'wiki_commit', 'wiki_init', 'wiki_prepare_batches', 'wiki_rebuild_index',
+const writes = ['wiki_import_artifact', 'wiki_import_raw', 'wiki_archive', 'wiki_commit', 'wiki_init', 'wiki_prepare_batches', 'wiki_rebuild_index',
   'wiki_stage_entry', 'wiki_upsert_page', ...reviewWrites, ...dreamNewWrites];
 const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 
@@ -281,8 +281,8 @@ try {
         for (const definition of [...main.definitions, ...worker.definitions]) assert.equal(definition.effects, 'read');
       } else if (selected === build) {
         assert.deepEqual(names(main), ['spawn_team', 'team_steer_member', 'team_stop_member', 'wiki_commit',
-          'wiki_import_raw', 'wiki_lint', 'wiki_list_staging', 'wiki_orient', 'wiki_prepare_batches']);
-        assert.deepEqual(names(worker), ['skill', 'team_notify_parent', ...reads, 'wiki_import_raw', 'wiki_init', 'wiki_stage_entry'].toSorted());
+          'wiki_import_artifact', 'wiki_import_raw', 'wiki_lint', 'wiki_list_staging', 'wiki_orient', 'wiki_prepare_batches']);
+        assert.deepEqual(names(worker), ['skill', 'team_notify_parent', ...reads, 'wiki_import_artifact', 'wiki_import_raw', 'wiki_init', 'wiki_stage_entry'].toSorted());
         const definition = main.definitions.find(item => item.name === 'spawn_team');
         assert.ok(['3', '6', '7'].includes(definition.version), `Cross-Mode assignment requires native spawn_team v3, v6, or v7, got ${definition.version}.`);
         const { handler } = await service.registry.resolveFrozen(definition);

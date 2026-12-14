@@ -11,7 +11,7 @@ import type { UpsertInput } from './gates.js';
 import { commitWiki, initializeGit, planGitIgnore } from './git.js';
 import { graphContext, pageEdges } from './graph.js';
 import { prepareBatches } from './intake.js';
-import { handoff, importMarkdown } from './handoff.js';
+import { artifactInput, handoff, importMarkdown, importDocument } from './handoff.js';
 import { lint, lintInput, lintPage } from './lint.js';
 import { auditReason, mergeInput, planMerge, planRepair, reason, repairInput } from './maintenance.js';
 import { replaceIndex, SearchIndex } from './search.js';
@@ -66,6 +66,7 @@ const commitInput = z.strictObject({ message: note.refine(value => !value.includ
 export const toolSpecs = {
   wiki_init: { schema: initInput, effects: 'idempotent_write', description: 'Initialize a Knowledge Wiki and its source intake directories.' },
   wiki_orient: { schema: orientInput, effects: 'read', description: 'Read the Wiki schema, index or topic map, and the last 20 log entries. Use schema_only for extraction.' },
+  wiki_import_artifact: { schema: artifactInput, effects: 'idempotent_write', description: 'Import a reviewed Markdown handoff from another workspace by ID. Pass the returned source_ref to wiki_trace.' },
   wiki_import_raw: { schema: handoff, effects: 'idempotent_write', description: 'Pass the local wikiImport receipt (path and sha256) unchanged. Verify and import one Markdown export without overwriting a different file. Use returned source_ref for wiki_trace.' },
   wiki_prepare_batches: { schema: prepareInput, effects: 'idempotent_write', description: 'Update the raw intake manifest and plan batches with exclusive entity ownership, including bytes, total_lines, and a preview for each document. Dispatch parallel:false batches individually after the parallel phase.' },
   wiki_upsert_page: { schema: upsertToolInput, effects: 'non_idempotent_write', description: 'Create or append sourced facts. Use supersede_entry_id or conflict_with to retain prior facts. Supply expected_rev to update; use entries: [] when changing only typed relations.' },
@@ -161,9 +162,9 @@ export class Wiki {
     return result;
   }
 
-  async run(name: ToolName, input: unknown, signal?: Pick<AbortSignal, 'throwIfAborted'>, traced?: string[]) {
+  async run(name: ToolName, input: unknown, signal?: Pick<AbortSignal, 'throwIfAborted'>, traced?: string[], document?: { sha256: string; bytes: Uint8Array }) {
     const store = this.store;
-    if (this.config.readOnly && (name === 'wiki_import_raw' || name === 'wiki_prepare_batches')) fail('E_READ_ONLY', 'Use a writable Wiki build mode.');
+    if (this.config.readOnly && (name === 'wiki_import_artifact' || name === 'wiki_import_raw' || name === 'wiki_prepare_batches')) fail('E_READ_ONLY', 'Use a writable Wiki build mode.');
     const execute = () => {
       signal?.throwIfAborted();
       const spec = toolSpecs[name];
@@ -191,6 +192,12 @@ export class Wiki {
             index: map ?? store.read('index.md'),
             recent_log: logRows(store.read('log.md')).slice(-20),
           };
+        }
+        case 'wiki_import_artifact': {
+          validate(artifactInput, input);
+          if (!document) fail('E_NOT_FOUND', 'A Host-verified handoff is required.');
+          const ref = importDocument(store, Buffer.from(document.bytes), document.sha256);
+          return this.prepare({}, now, ref);
         }
         case 'wiki_import_raw': {
           const receipt = validate(handoff, input);

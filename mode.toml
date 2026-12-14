@@ -26,11 +26,11 @@ permission_mode = "default"
 denied_tools = ["write_file", "edit_file", "apply_patch", "shell"]
 
 [modes."wiki-build@1".tools.roles.main]
-allowed_tools = ["wiki_orient", "wiki_prepare_batches", "wiki_import_raw", "spawn_team", "team_steer_member", "team_stop_member", "ask_operator", "wiki_list_staging", "wiki_lint", "wiki_commit"]
+allowed_tools = ["wiki_orient", "wiki_prepare_batches", "wiki_import_raw", "wiki_import_artifact", "spawn_team", "team_steer_member", "team_stop_member", "ask_operator", "wiki_list_staging", "wiki_lint", "wiki_commit"]
 denied_tools = ["wiki_stage_entry", "wiki_upsert_page", "wiki_promote_staging", "wiki_reject_staging", "wiki_resolve_conflict", "write_file", "edit_file", "apply_patch", "shell"]
 
 [modes."wiki-build@1".tools.roles.worker]
-allowed_tools = ["wiki_init", "wiki_orient", "wiki_search", "wiki_import_raw", "wiki_read", "wiki_trace", "wiki_stage_entry", "wiki_lint", "team_notify_parent", "skill"]
+allowed_tools = ["wiki_init", "wiki_orient", "wiki_search", "wiki_import_raw", "wiki_import_artifact", "wiki_read", "wiki_trace", "wiki_stage_entry", "wiki_lint", "team_notify_parent", "skill"]
 denied_tools = ["wiki_prepare_batches", "wiki_upsert_page", "wiki_promote_staging", "wiki_reject_staging", "wiki_resolve_conflict", "wiki_archive", "wiki_rebuild_index", "wiki_commit", "spawn_team"]
 
 [modes."wiki-build@1".team]
@@ -71,9 +71,9 @@ text_file = "./prompts/wiki-build/worker.md"
 [modes."wiki-build@1".plugins."knowledge-wiki"]
 enabled = true
 entry = "./plugin/index.mjs"
-allowed_tools = ["wiki_init", "wiki_orient", "wiki_prepare_batches", "wiki_import_raw", "wiki_stage_entry", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint", "wiki_commit"]
+allowed_tools = ["wiki_init", "wiki_orient", "wiki_prepare_batches", "wiki_import_raw", "wiki_import_artifact", "wiki_stage_entry", "wiki_list_staging", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint", "wiki_commit"]
 read_only_tools = ["wiki_orient", "wiki_search", "wiki_read", "wiki_trace", "wiki_lint", "wiki_list_staging"]
-auto_approve_tools = ["wiki_init", "wiki_prepare_batches", "wiki_import_raw", "wiki_stage_entry", "wiki_commit"]
+auto_approve_tools = ["wiki_init", "wiki_prepare_batches", "wiki_import_raw", "wiki_import_artifact", "wiki_stage_entry", "wiki_commit"]
 
 [modes."wiki-build@1".plugins."knowledge-wiki".config]
 completionGuard = "build"

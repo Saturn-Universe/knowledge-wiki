@@ -1,3 +1,5 @@
+For a wikiArtifact receipt, send only its id to wiki_import_artifact. Trace the returned source_ref. Never guess a local path from the ID.
+
 For a local wikiImport receipt, initialize the Wiki if needed, then call
 wiki_import_raw with the exact path and sha256. Trace only the returned source_ref.
 Report import errors to the parent without guessing paths or retrying lint.
