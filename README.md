@@ -32,6 +32,9 @@ saturn mode install https://github.com/Saturn-Universe/knowledge-wiki
 
 选一个空文件夹试用。在里面新建 `.saturn-wiki/raw/primary/export.md`，把下面两行保存进去。
 
+> [!NOTE]
+> 已经配置过共享库？先在 Saturn 里用 `/wiki status` 确认目录。想单独试用这个例子，可以在这个空文件夹里执行 `/wiki use local`，结束后用 `/wiki reset` 恢复默认配置。
+
 ```markdown
 # 导出链接
 2026-04-01 起，为限制旧链接的访问时间，导出链接在生成七天后失效。
