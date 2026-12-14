@@ -28,6 +28,7 @@ const initInput = z.strictObject({
   tagTaxonomy: z.array(slug).optional(),
   initGit: z.boolean().optional(),
 });
+const orientInput = z.strictObject({ schema_only: z.boolean().optional() });
 const emptyInput = z.strictObject({});
 const listStagingInput = z.strictObject({
   slugs: z.array(slug).optional(),
@@ -64,14 +65,14 @@ const commitInput = z.strictObject({ message: note.refine(value => !value.includ
 
 export const toolSpecs = {
   wiki_init: { schema: initInput, effects: 'idempotent_write', description: 'Initialize a Knowledge Wiki and its source intake directories.' },
-  wiki_orient: { schema: emptyInput, effects: 'read', description: 'Read the Wiki schema, index or topic map, and the last 20 log entries.' },
+  wiki_orient: { schema: orientInput, effects: 'read', description: 'Read the Wiki schema, index or topic map, and the last 20 log entries. Use schema_only for extraction.' },
   wiki_import_raw: { schema: handoff, effects: 'idempotent_write', description: 'Pass the local wikiImport receipt (path and sha256) unchanged. Verify and import one Markdown export without overwriting a different file. Use returned source_ref for wiki_trace.' },
   wiki_prepare_batches: { schema: prepareInput, effects: 'idempotent_write', description: 'Update the raw intake manifest and plan batches with exclusive entity ownership, including bytes, total_lines, and a preview for each document. Dispatch parallel:false batches individually after the parallel phase.' },
   wiki_upsert_page: { schema: upsertToolInput, effects: 'non_idempotent_write', description: 'Create or append sourced facts. Use supersede_entry_id or conflict_with to retain prior facts. Supply expected_rev to update; use entries: [] when changing only typed relations.' },
   wiki_search: { schema: searchInput, effects: 'read', description: 'Search by scope (wiki, raw, all). Explicit scope overrides include_raw. Use include_raw to search original sources if no published page matches.' },
   wiki_read: { schema: readInput, effects: 'read', description: 'Read a published page by canonical slug or alias and report its freshness, line_count, and remaining_lines before the 200-line ceiling.' },
   wiki_trace: { schema: traceInput, effects: 'read', description: 'Read a raw source or line range using raw/path#Lstart-Lend. Pass numbered: true for L<n>: line prefixes, and use max_lines / next_source_ref to page through large files. Out-of-bounds end lines clamp to EOF.' },
-  wiki_lint: { schema: lintInput, effects: 'read', description: 'Check Wiki health. Returns counts and a bounded page. Filter by path_prefix, severity or code. Use next_offset as offset, or summary_only.' },
+  wiki_lint: { schema: lintInput, effects: 'read', description: 'Check Wiki health. For local evidence and outbound checks only, pass page_slug. Omit for full graph and index checks. Filter by path_prefix, severity or code. Use next_offset as offset, or summary_only.' },
   wiki_archive: { schema: archiveInput, effects: 'non_idempotent_write', description: 'Archive a published page and mark its inbound links as archived.' },
   wiki_rebuild_index: { schema: emptyInput, effects: 'idempotent_write', description: 'Rebuild the Markdown catalog and local full-text index from source files.' },
   wiki_stage_entry: { schema: stageToolInput, effects: 'non_idempotent_write', description: 'Stage sourced facts for independent review. Supply base_rev for an existing published page. Pass patch_entries: true (with optional remove_entry_ids) or replace_existing: true to revise an existing pending proposal in place.' },
@@ -160,7 +161,7 @@ export class Wiki {
     return result;
   }
 
-  async run(name: ToolName, input: unknown, signal?: AbortSignal) {
+  async run(name: ToolName, input: unknown, signal?: Pick<AbortSignal, 'throwIfAborted'>, traced?: string[]) {
     const store = this.store;
     if (this.config.readOnly && (name === 'wiki_import_raw' || name === 'wiki_prepare_batches')) fail('E_READ_ONLY', 'Use a writable Wiki build mode.');
     const execute = () => {
@@ -169,6 +170,7 @@ export class Wiki {
       const now = this.options.now?.() ?? new Date();
       if (spec.effects !== 'read') {
         store.recover(() => this.rebuildDerived());
+        signal?.throwIfAborted();
       } else if (store.pending()) {
         fail('E_RECOVERY_REQUIRED', 'An interrupted write needs recovery. Run wiki_rebuild_index.');
       }
@@ -177,7 +179,8 @@ export class Wiki {
       switch (name) {
         case 'wiki_init': return this.init(validate(initInput, input), now);
         case 'wiki_orient': {
-          validate(emptyInput, input);
+          const options = validate(orientInput, input);
+          if (options.schema_only) return { schema: store.read('SCHEMA.md') };
           const map = store.read(topicMap);
           return {
             wiki_root: store.root,
@@ -199,7 +202,7 @@ export class Wiki {
         case 'wiki_stage_entry': return this.stage(validate(stageToolInput, input), now, signal);
         case 'wiki_list_staging':
           return this.listStaging(validate(listStagingInput, input));
-        case 'wiki_promote_staging': return this.promote(validate(promoteInput, input), now, signal);
+        case 'wiki_promote_staging': return this.promote(validate(promoteInput, input), now, signal, traced);
         case 'wiki_reject_staging': return this.reject(validate(rejectInput, input), now);
         case 'wiki_resolve_conflict': return this.resolveConflict(validate(resolveInput, input), now, signal);
         case 'wiki_commit': {
@@ -247,7 +250,7 @@ export class Wiki {
         }
         case 'wiki_lint': {
           const options = validate(lintInput, input);
-          return lintPage(lint(store, now, this.config.freshnessWarnDays), options);
+          return lintPage(lint(store, now, this.config.freshnessWarnDays, options.page_slug, signal), options);
         }
         case 'wiki_archive': return this.archive(validate(archiveInput, input), now);
         case 'wiki_dream_status':
@@ -360,7 +363,7 @@ export class Wiki {
     return { slug: page.data.slug, rev: page.data.rev, status: page.data.status, path: page.path };
   }
 
-  private async publishedTarget(value: string, signal?: AbortSignal) {
+  private async publishedTarget(value: string, signal?: Pick<AbortSignal, 'throwIfAborted'>) {
     const aliases = this.store.aliases();
     const key = canonical(value, aliases);
     const pages = await this.store.readPublishedPages(signal);
@@ -371,14 +374,21 @@ export class Wiki {
     return { aliases, key, pages, old: pages.find(page => page.data.slug === key) };
   }
 
-  private async stage(input: z.infer<typeof stageToolInput>, now: Date, signal?: AbortSignal) {
+  private async stage(input: z.infer<typeof stageToolInput>, now: Date, signal?: Pick<AbortSignal, 'throwIfAborted'>) {
     const store = this.store;
-    const { aliases, key, old } = await this.publishedTarget(input.slug, signal);
+    const aliases = store.aliases();
+    const key = canonical(input.slug, aliases);
+    // Staging changes no graph or catalog. Validate the target and all its aliases
+    // under the writer lock, leaving the full published scan to promotion.
+    if (Object.keys(aliases).some(alias => canonical(alias, aliases) === key && store.publishedFile(alias))) {
+      fail('E_SCHEMA_VIOLATION', 'Existing pages collide with the canonical slug. Resolve aliases before writing.', { slug: key });
+    }
+    const old = store.publishedPage(key);
     const {
       base_rev: expected_rev, entries, replace_existing, patch_entries, remove_entry_ids, ...proposal
     } = input;
     const destination = `staging/${key}.md`;
-    const existingStaged = store.staging().find(item => canonical(item.data.slug, aliases) === key);
+    const existingStaged = store.stagingFor([key], aliases)[0];
     if (patch_entries && replace_existing) {
       fail('E_SCHEMA_VIOLATION', 'Choose either patch_entries or replace_existing, not both.');
     }
@@ -453,29 +463,22 @@ export class Wiki {
     const content = serialize(data, `# ${markdownLabel(data.title)}\n`);
     this.redact(content);
     // Remove stale alias-named staging file if the canonical path differs.
+    signal?.throwIfAborted();
     if (existingStaged && existingStaged.path !== destination) {
-      store.commit(new Map([[existingStaged.path, null]]), () => undefined);
-    }
-    store.write(destination, content);
+      store.commit(new Map([[existingStaged.path, null], [destination, content]]), () => undefined);
+    } else store.write(destination, content);
     return { slug: key, base_rev, status: data.status, path: destination };
   }
 
   private listStaging(input: z.infer<typeof listStagingInput> = {}) {
     const store = this.store;
     const aliases = store.aliases();
-    const revisions = new Map(store.pages().map(page => [page.data.slug, page.data.rev]));
-    const wanted = input.slugs === undefined
-      ? undefined
-      : new Set(input.slugs.flatMap(value => [value, canonical(value, aliases)]));
-    const items = store.staging().filter(item => {
-      if (!wanted) return true;
-      return wanted.has(item.data.slug) || wanted.has(canonical(item.data.slug, aliases));
-    });
+    const items = input.slugs ? store.stagingFor(input.slugs, aliases) : store.staging();
     return { staging: items.map(item => {
       const { data } = item;
       const base_rev = 'base_rev' in data ? data.base_rev : 0;
       const key = canonical(data.slug, aliases);
-      const current_rev = revisions.get(key) ?? 0;
+      const current_rev = store.publishedPage(key)?.data.rev ?? 0;
       const stale = base_rev !== current_rev || key !== data.slug;
       const raw_paths = [...new Set(data.sources.map(source => source.path))];
       const has_conflict = 'has_conflict' in data ? data.has_conflict : hasOpenConflicts(data.entries);
@@ -496,13 +499,22 @@ export class Wiki {
     }) };
   }
 
-  private async promote(input: z.infer<typeof promoteInput>, now: Date, signal?: AbortSignal) {
+  private async promote(input: z.infer<typeof promoteInput>, now: Date, signal?: Pick<AbortSignal, 'throwIfAborted'>, traced?: string[]) {
     const store = this.store;
     const { aliases, key, pages, old } = await this.publishedTarget(input.slug, signal);
     const filename = `staging/${key}.md`;
     const text = store.read(filename) ?? fail('E_NOT_FOUND', 'Staging proposal not found.', { slug: key });
     const staged = parseStaging(filename, text);
     const { data } = staged;
+    // Verify the exact revision read under the writer lock.
+    if (traced) {
+      const seen = new Set(traced);
+      const missing = [...new Set(data.entries.map(entry => entry.source_ref.split('#')[0])
+        .filter(p => p.startsWith('raw/') && !seen.has(p)))];
+      if (missing.length) throw new WikiError('E_VERIFY_TRACE_REQUIRED',
+        `Trace every cited raw source with wiki_trace before promoting ${key}: ${missing.join(', ')}`,
+        { slug: key, missing_sources: missing });
+    }
     const base = 'base_rev' in data ? data.base_rev : 0;
     const actual = old?.data.rev ?? 0;
     if (input.expected_base_rev !== actual || base !== actual) {
@@ -537,7 +549,7 @@ export class Wiki {
     return store.commit(changes, () => ({ slug: key, rejected: true }));
   }
 
-  private async resolveConflict(input: z.infer<typeof resolveInput>, now: Date, signal?: AbortSignal) {
+  private async resolveConflict(input: z.infer<typeof resolveInput>, now: Date, signal?: Pick<AbortSignal, 'throwIfAborted'>) {
     const { aliases, key, pages, old } = await this.publishedTarget(input.slug, signal);
     if (!old) fail('E_NOT_FOUND', 'Published Wiki page not found.', { slug: key });
     if (old.data.rev !== input.expected_rev) {

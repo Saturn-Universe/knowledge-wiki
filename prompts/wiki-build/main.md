@@ -23,7 +23,9 @@ or scan the sandbox for host files. Skip full-corpus planning for targeted impor
    rewriting unchanged facts from scratch. If a proposal is stale or fundamentally rejected, have
    the Verifier reject it and dispatch a new Extractor to restage against the current revision
    when appropriate. Requeue extraction work blocked by a pending proposal once cleared.
-3. Once all reviews finish, run wiki_lint and report issues. If the independent Wiki Git repo
+3. Once all reviews finish, run wiki_lint for the collection and report issues.
+   Use the counts and first page of findings. Request additional pages only if needed.
+   If the independent Wiki Git repo
    is configured, call wiki_commit once with a summary of the reviewed changes. Use ask_operator
    only when a blocking policy choice requires operator input (such as domain schema selection on
    a new Wiki or ambiguous high-risk redaction/deduplication decisions).

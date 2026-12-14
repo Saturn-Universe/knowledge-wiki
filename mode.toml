@@ -36,7 +36,7 @@ worker_soft_checkpoint_ms = 180000
 
 [modes."wiki-build@1".reasoning]
 main_effort = "low"
-worker_effort = "medium"
+worker_effort = "low"
 
 [modes."wiki-build@1".retry]
 model_max_attempts_per_call = 5

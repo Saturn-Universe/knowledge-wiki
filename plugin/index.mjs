@@ -28861,6 +28861,7 @@ var Store = class {
   constructor(root) {
     this.root = root;
   }
+  beforeWrite;
   resolve(relative) {
     let current = this.root;
     const rootInfo = exists(current);
@@ -28947,6 +28948,7 @@ var Store = class {
     }
   }
   commit(changes, updateDerived) {
+    this.beforeWrite?.();
     if (changes.size === 0) return updateDerived();
     const records = [...changes];
     for (const [file2] of records) this.checkChange(file2);
@@ -29009,6 +29011,23 @@ var Store = class {
       fail("E_SCHEMA_VIOLATION", `Duplicate slugs in ${layer}/.`);
     }
     return pages;
+  }
+  publishedFile(key) {
+    const matches = directories.map((dir) => `wiki/${dir}/${key}.md`).filter((file2) => exists(this.resolve(file2)));
+    if (matches.length > 1) fail("E_SCHEMA_VIOLATION", "Duplicate slugs in wiki/.");
+    return matches[0];
+  }
+  publishedPage(key) {
+    const file2 = this.publishedFile(key);
+    return file2 ? parsePage(file2, this.read(file2)) : void 0;
+  }
+  stagingFor(slugs, aliases) {
+    const keys = new Set(slugs.map((value) => canonical(value, aliases)));
+    const candidates = [...keys, ...Object.keys(aliases).filter((value) => keys.has(canonical(value, aliases)))];
+    return candidates.map((key) => `staging/${key}.md`).sort(byPath).flatMap((file2) => {
+      const text = this.read(file2);
+      return text === void 0 ? [] : [parseStaging(file2, text)];
+    });
   }
   staging() {
     return this.pageFiles("staging").map((file2) => parseStaging(file2, this.read(file2)));
@@ -29167,6 +29186,9 @@ The stored catalog is missing or exceeds 150 lines. ${guide}`;
   };
 }
 
+// plugin/src/worker.ts
+import { Worker, parentPort, workerData } from "node:worker_threads";
+
 // plugin/src/tools.ts
 import { existsSync as existsSync2, readFileSync as readFileSync4 } from "node:fs";
 import path7 from "node:path";
@@ -29227,8 +29249,8 @@ function inside(root, candidate) {
   return Boolean(relative) && !path2.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path2.sep}`);
 }
 function isolatedRepository(store) {
-  const marker = store.resolve(".git");
-  if (!existsSync(marker)) return void 0;
+  const marker2 = store.resolve(".git");
+  if (!existsSync(marker2)) return void 0;
   const root = realpathSync.native(store.root);
   const checkMetadata = (candidate) => {
     const actual = existsSync(candidate) ? realpathSync.native(candidate) : void 0;
@@ -29237,8 +29259,8 @@ function isolatedRepository(store) {
     }
     return actual;
   };
-  if (lstatSync2(marker).isFile()) {
-    const target = /^gitdir: ([^\r\n]+)\r?\n?$/.exec(readFileSync2(marker, "utf8"))?.[1];
+  if (lstatSync2(marker2).isFile()) {
+    const target = /^gitdir: ([^\r\n]+)\r?\n?$/.exec(readFileSync2(marker2, "utf8"))?.[1];
     if (!target) fail("E_GIT_BOUNDARY", "Invalid Wiki .git file.");
     checkMetadata(path2.resolve(root, target));
   }
@@ -29698,7 +29720,7 @@ function inspectIndex(store, pages, report) {
     }
   }
 }
-function lint(store, now, warnDays) {
+function lint(store, now, warnDays, pageSlug, signal) {
   const schema = store.schema();
   const aliases = store.aliases();
   const recalls = store.recalls();
@@ -29706,7 +29728,9 @@ function lint(store, now, warnDays) {
   const report = (issue2) => issues.push(issue2);
   const pages = [];
   const bySlug = /* @__PURE__ */ new Map();
-  for (const filename of store.pageFiles()) {
+  const files = pageSlug ? [store.publishedFile(canonical(pageSlug, aliases)) ?? fail("E_NOT_FOUND", "Published Wiki page not found.")] : store.pageFiles();
+  for (const filename of files) {
+    signal?.throwIfAborted();
     const text = store.read(filename);
     if (lines(text).length > PAGE_LIMIT) {
       report({ code: "page-bloat", severity: "error", path: filename, detail: "Page exceeds 200 lines." });
@@ -29736,7 +29760,8 @@ function lint(store, now, warnDays) {
     bySlug.set(page.data.slug, page);
     pages.push(page);
   }
-  for (const filename of store.pageFiles("staging")) {
+  for (const filename of pageSlug ? [] : store.pageFiles("staging")) {
+    signal?.throwIfAborted();
     try {
       const { data } = parseStaging(filename, store.read(filename));
       const base = "base_rev" in data ? data.base_rev : 0;
@@ -29755,31 +29780,41 @@ function lint(store, now, warnDays) {
       report({ code: "invalid-frontmatter", severity: "error", path: filename, detail: error62.message });
     }
   }
-  const uncommitted = uncommittedChanges(store);
+  const uncommitted = pageSlug ? [] : uncommittedChanges(store);
   if (uncommitted.length) report({
     code: "uncommitted-changes",
     severity: "info",
     path: ".",
     detail: `${uncommitted.length} controlled Wiki file(s) have uncommitted changes.`
   });
+  function resolveTarget(key) {
+    if (!pageSlug || bySlug.has(key)) return bySlug.get(key);
+    try {
+      return store.publishedPage(key);
+    } catch (error62) {
+      if (!(error62 instanceof WikiError)) throw error62;
+    }
+  }
   const incoming = /* @__PURE__ */ new Set();
   for (const page of pages) {
+    signal?.throwIfAborted();
     const edges = pageEdges(page, aliases);
     for (const target of edges.links) {
-      if (!bySlug.has(target)) {
+      if (!resolveTarget(target)) {
         report({ code: "broken-link", severity: "error", path: page.path, detail: `Missing wiki target: ${target}` });
       } else if (target !== page.data.slug) incoming.add(target);
     }
     for (const target of new Set(edges.relations.map((edge) => edge.target))) {
-      const related = bySlug.get(target);
+      const related = resolveTarget(target);
       if (!related || related.data.status === "proposed") {
         report({ code: "broken-relation", severity: "error", path: page.path, detail: `Missing published relation target: ${target}` });
       } else if (target !== page.data.slug) incoming.add(target);
     }
   }
-  inspectIndex(store, pages, report);
+  if (!pageSlug) inspectIndex(store, pages, report);
   const raw = /* @__PURE__ */ new Map();
   const load = (filename) => {
+    signal?.throwIfAborted();
     if (!raw.has(filename)) {
       try {
         raw.set(filename, store.raw(filename));
@@ -29802,7 +29837,7 @@ function lint(store, now, warnDays) {
       else if (!sourceUsage.has(key)) sourceUsage.set(key, "historical");
     }
   }
-  const manifest = store.manifest();
+  const manifest = pageSlug ? { files: [] } : store.manifest();
   const unknownDrift = new Set(manifest.files.filter((item) => !sourceUsage.has(sourceKey(item)) && load(item.path)?.sha256 !== item.sha256).map(sourceKey));
   if (unknownDrift.size) {
     for (const filename of store.pageFiles("_archive")) {
@@ -29827,9 +29862,10 @@ function lint(store, now, warnDays) {
   };
   for (const item of manifest.files) checkSource(item);
   for (const page of pages) {
+    signal?.throwIfAborted();
     const { data, path: filename } = page;
     const issue2 = (code, severity, detail) => report({ code, severity, path: filename, detail });
-    if (!incoming.has(data.slug)) issue2("orphan", "info", "No other published page links to this page.");
+    if (!pageSlug && !incoming.has(data.slug)) issue2("orphan", "info", "No other published page links to this page.");
     if (data.status === "conflict") issue2("unresolved-conflict", "warning", "Conflicting facts still require review.");
     const sources = new Set(data.sources.map((item) => item.path));
     if (data.confidence === "low" && sources.size === 1) issue2("low-confidence-single-source", "warning", "Low confidence with one independent source path.");
@@ -29862,6 +29898,7 @@ function lint(store, now, warnDays) {
   return { checked_pages: pages.length, counts, issues };
 }
 var lintInput = external_exports.strictObject({
+  page_slug: slug.optional(),
   summary_only: external_exports.boolean().optional(),
   limit: external_exports.number().int().min(1).max(100).optional(),
   offset: external_exports.number().int().nonnegative().optional(),
@@ -29885,6 +29922,7 @@ function lintPage(report, input2) {
   }
   const end = offset + issues.length;
   return {
+    ...input2.page_slug ? { scope: "page", page_slug: input2.page_slug } : {},
     checked_pages: report.checked_pages,
     counts: report.counts,
     matched: matches.length,
@@ -30697,6 +30735,7 @@ var initInput = external_exports.strictObject({
   tagTaxonomy: external_exports.array(slug).optional(),
   initGit: external_exports.boolean().optional()
 });
+var orientInput = external_exports.strictObject({ schema_only: external_exports.boolean().optional() });
 var emptyInput = external_exports.strictObject({});
 var listStagingInput = external_exports.strictObject({
   slugs: external_exports.array(slug).optional(),
@@ -30740,14 +30779,14 @@ var resolveInput = readInput.extend({
 var commitInput = external_exports.strictObject({ message: note.refine((value) => !value.includes("\0")).optional(), init_repo: external_exports.boolean().optional() });
 var toolSpecs = {
   wiki_init: { schema: initInput, effects: "idempotent_write", description: "Initialize a Knowledge Wiki and its source intake directories." },
-  wiki_orient: { schema: emptyInput, effects: "read", description: "Read the Wiki schema, index or topic map, and the last 20 log entries." },
+  wiki_orient: { schema: orientInput, effects: "read", description: "Read the Wiki schema, index or topic map, and the last 20 log entries. Use schema_only for extraction." },
   wiki_import_raw: { schema: handoff2, effects: "idempotent_write", description: "Pass the local wikiImport receipt (path and sha256) unchanged. Verify and import one Markdown export without overwriting a different file. Use returned source_ref for wiki_trace." },
   wiki_prepare_batches: { schema: prepareInput, effects: "idempotent_write", description: "Update the raw intake manifest and plan batches with exclusive entity ownership, including bytes, total_lines, and a preview for each document. Dispatch parallel:false batches individually after the parallel phase." },
   wiki_upsert_page: { schema: upsertToolInput, effects: "non_idempotent_write", description: "Create or append sourced facts. Use supersede_entry_id or conflict_with to retain prior facts. Supply expected_rev to update; use entries: [] when changing only typed relations." },
   wiki_search: { schema: searchInput, effects: "read", description: "Search by scope (wiki, raw, all). Explicit scope overrides include_raw. Use include_raw to search original sources if no published page matches." },
   wiki_read: { schema: readInput, effects: "read", description: "Read a published page by canonical slug or alias and report its freshness, line_count, and remaining_lines before the 200-line ceiling." },
   wiki_trace: { schema: traceInput, effects: "read", description: "Read a raw source or line range using raw/path#Lstart-Lend. Pass numbered: true for L<n>: line prefixes, and use max_lines / next_source_ref to page through large files. Out-of-bounds end lines clamp to EOF." },
-  wiki_lint: { schema: lintInput, effects: "read", description: "Check Wiki health. Returns counts and a bounded page. Filter by path_prefix, severity or code. Use next_offset as offset, or summary_only." },
+  wiki_lint: { schema: lintInput, effects: "read", description: "Check Wiki health. For local evidence and outbound checks only, pass page_slug. Omit for full graph and index checks. Filter by path_prefix, severity or code. Use next_offset as offset, or summary_only." },
   wiki_archive: { schema: archiveInput, effects: "non_idempotent_write", description: "Archive a published page and mark its inbound links as archived." },
   wiki_rebuild_index: { schema: emptyInput, effects: "idempotent_write", description: "Rebuild the Markdown catalog and local full-text index from source files." },
   wiki_stage_entry: { schema: stageToolInput, effects: "non_idempotent_write", description: "Stage sourced facts for independent review. Supply base_rev for an existing published page. Pass patch_entries: true (with optional remove_entry_ids) or replace_existing: true to revise an existing pending proposal in place." },
@@ -30829,7 +30868,7 @@ var Wiki = class {
     this.options.onEngine?.(result.engine);
     return result;
   }
-  async run(name, input2, signal) {
+  async run(name, input2, signal, traced) {
     const store = this.store;
     if (this.config.readOnly && (name === "wiki_import_raw" || name === "wiki_prepare_batches")) fail("E_READ_ONLY", "Use a writable Wiki build mode.");
     const execute = () => {
@@ -30838,6 +30877,7 @@ var Wiki = class {
       const now = this.options.now?.() ?? /* @__PURE__ */ new Date();
       if (spec.effects !== "read") {
         store.recover(() => this.rebuildDerived());
+        signal?.throwIfAborted();
       } else if (store.pending()) {
         fail("E_RECOVERY_REQUIRED", "An interrupted write needs recovery. Run wiki_rebuild_index.");
       }
@@ -30846,7 +30886,8 @@ var Wiki = class {
         case "wiki_init":
           return this.init(validate2(initInput, input2), now);
         case "wiki_orient": {
-          validate2(emptyInput, input2);
+          const options = validate2(orientInput, input2);
+          if (options.schema_only) return { schema: store.read("SCHEMA.md") };
           const map2 = store.read(topicMap);
           return {
             wiki_root: store.root,
@@ -30872,7 +30913,7 @@ var Wiki = class {
         case "wiki_list_staging":
           return this.listStaging(validate2(listStagingInput, input2));
         case "wiki_promote_staging":
-          return this.promote(validate2(promoteInput, input2), now, signal);
+          return this.promote(validate2(promoteInput, input2), now, signal, traced);
         case "wiki_reject_staging":
           return this.reject(validate2(rejectInput, input2), now);
         case "wiki_resolve_conflict":
@@ -30924,7 +30965,7 @@ var Wiki = class {
         }
         case "wiki_lint": {
           const options = validate2(lintInput, input2);
-          return lintPage(lint(store, now, this.config.freshnessWarnDays), options);
+          return lintPage(lint(store, now, this.config.freshnessWarnDays, options.page_slug, signal), options);
         }
         case "wiki_archive":
           return this.archive(validate2(archiveInput, input2), now);
@@ -31047,7 +31088,12 @@ var Wiki = class {
   }
   async stage(input2, now, signal) {
     const store = this.store;
-    const { aliases, key, old } = await this.publishedTarget(input2.slug, signal);
+    const aliases = store.aliases();
+    const key = canonical(input2.slug, aliases);
+    if (Object.keys(aliases).some((alias) => canonical(alias, aliases) === key && store.publishedFile(alias))) {
+      fail("E_SCHEMA_VIOLATION", "Existing pages collide with the canonical slug. Resolve aliases before writing.", { slug: key });
+    }
+    const old = store.publishedPage(key);
     const {
       base_rev: expected_rev,
       entries,
@@ -31057,7 +31103,7 @@ var Wiki = class {
       ...proposal
     } = input2;
     const destination = `staging/${key}.md`;
-    const existingStaged = store.staging().find((item) => canonical(item.data.slug, aliases) === key);
+    const existingStaged = store.stagingFor([key], aliases)[0];
     if (patch_entries && replace_existing) {
       fail("E_SCHEMA_VIOLATION", "Choose either patch_entries or replace_existing, not both.");
     }
@@ -31133,26 +31179,21 @@ var Wiki = class {
     const content = serialize(data, `# ${markdownLabel(data.title)}
 `);
     this.redact(content);
+    signal?.throwIfAborted();
     if (existingStaged && existingStaged.path !== destination) {
-      store.commit(/* @__PURE__ */ new Map([[existingStaged.path, null]]), () => void 0);
-    }
-    store.write(destination, content);
+      store.commit(/* @__PURE__ */ new Map([[existingStaged.path, null], [destination, content]]), () => void 0);
+    } else store.write(destination, content);
     return { slug: key, base_rev, status: data.status, path: destination };
   }
   listStaging(input2 = {}) {
     const store = this.store;
     const aliases = store.aliases();
-    const revisions = new Map(store.pages().map((page) => [page.data.slug, page.data.rev]));
-    const wanted = input2.slugs === void 0 ? void 0 : new Set(input2.slugs.flatMap((value) => [value, canonical(value, aliases)]));
-    const items = store.staging().filter((item) => {
-      if (!wanted) return true;
-      return wanted.has(item.data.slug) || wanted.has(canonical(item.data.slug, aliases));
-    });
+    const items = input2.slugs ? store.stagingFor(input2.slugs, aliases) : store.staging();
     return { staging: items.map((item) => {
       const { data } = item;
       const base_rev = "base_rev" in data ? data.base_rev : 0;
       const key = canonical(data.slug, aliases);
-      const current_rev = revisions.get(key) ?? 0;
+      const current_rev = store.publishedPage(key)?.data.rev ?? 0;
       const stale = base_rev !== current_rev || key !== data.slug;
       const raw_paths = [...new Set(data.sources.map((source2) => source2.path))];
       const has_conflict = "has_conflict" in data ? data.has_conflict : hasOpenConflicts(data.entries);
@@ -31188,13 +31229,22 @@ var Wiki = class {
       };
     }) };
   }
-  async promote(input2, now, signal) {
+  async promote(input2, now, signal, traced) {
     const store = this.store;
     const { aliases, key, pages, old } = await this.publishedTarget(input2.slug, signal);
     const filename = `staging/${key}.md`;
     const text = store.read(filename) ?? fail("E_NOT_FOUND", "Staging proposal not found.", { slug: key });
     const staged = parseStaging(filename, text);
     const { data } = staged;
+    if (traced) {
+      const seen = new Set(traced);
+      const missing = [...new Set(data.entries.map((entry) => entry.source_ref.split("#")[0]).filter((p) => p.startsWith("raw/") && !seen.has(p)))];
+      if (missing.length) throw new WikiError(
+        "E_VERIFY_TRACE_REQUIRED",
+        `Trace every cited raw source with wiki_trace before promoting ${key}: ${missing.join(", ")}`,
+        { slug: key, missing_sources: missing }
+      );
+    }
     const base = "base_rev" in data ? data.base_rev : 0;
     const actual = old?.data.rev ?? 0;
     if (input2.expected_base_rev !== actual || base !== actual) {
@@ -31416,6 +31466,140 @@ function toolDefinition(name, pluginId) {
   };
 }
 
+// plugin/src/worker.ts
+var marker = "saturn-knowledge-wiki/v1";
+var servingWiki = parentPort !== null && workerData?.kind === marker;
+if (servingWiki) {
+  let check2 = function() {
+    if (Atomics.load(cancelled, 0)) throw new DOMException("Cancelled", "AbortError");
+  };
+  check3 = check2;
+  let engine;
+  let cancelled;
+  const wiki = new Wiki(workerData.root, workerData.config, { onEngine: (value) => {
+    engine = value;
+  } });
+  wiki.store.beforeWrite = check2;
+  parentPort.on("message", async (task) => {
+    cancelled = task.cancelled;
+    engine = void 0;
+    try {
+      const data = await wiki.run(task.name, task.input, { throwIfAborted: check2 }, task.traced);
+      if (toolSpecs[task.name].effects === "read") check2();
+      let counts;
+      if (task.reportCounts) {
+        try {
+          counts = {
+            published_pages: wiki.store.pageFiles("wiki").length,
+            pending_staging: wiki.store.pageFiles("staging").length
+          };
+        } catch {
+        }
+      }
+      parentPort.postMessage({ data, engine, counts });
+    } catch (error62) {
+      let pending = false;
+      if (toolSpecs[task.name].effects !== "read") {
+        try {
+          pending = wiki.store.pending();
+        } catch {
+          pending = true;
+        }
+      }
+      parentPort.postMessage({ failure: errorOutcome(error62, pending) });
+    }
+  });
+}
+var check3;
+function wikiExecutor(root, config2) {
+  let worker;
+  let idle;
+  let tail = Promise.resolve();
+  let closed = false;
+  async function execute(task, signal) {
+    signal.throwIfAborted();
+    if (closed) throw new Error("Wiki disposed");
+    clearTimeout(idle);
+    if (!worker) {
+      const entry = import.meta.url.endsWith(".ts") ? new URL("../index.mjs", import.meta.url) : new URL(import.meta.url);
+      const instance = new Worker(entry, { workerData: { kind: marker, root, config: config2 }, execArgv: [] });
+      worker = instance;
+      const detach = () => {
+        if (worker === instance) worker = void 0;
+      };
+      instance.once("exit", detach);
+      instance.once("error", detach);
+    }
+    const active = worker;
+    active.ref();
+    const cancelled = new Int32Array(new SharedArrayBuffer(4));
+    const abort = () => {
+      Atomics.store(cancelled, 0, 1);
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      return await new Promise((resolve, reject) => {
+        const cleanup = () => {
+          active.off("message", done);
+          active.off("error", failed);
+          active.off("exit", failed);
+        };
+        const failed = () => {
+          cleanup();
+          resolve({ failure: errorOutcome(new Error(), toolSpecs[task.name].effects !== "read") });
+        };
+        const done = (reply) => {
+          cleanup();
+          resolve(reply);
+        };
+        active.once("message", done);
+        active.once("error", failed);
+        active.once("exit", failed);
+        try {
+          active.postMessage({ ...task, cancelled });
+        } catch (error62) {
+          cleanup();
+          reject(error62);
+        }
+      });
+    } finally {
+      signal.removeEventListener("abort", abort);
+      idle = setTimeout(() => {
+        if (worker !== active) return;
+        worker = void 0;
+        void active.terminate();
+      }, 2e3);
+      idle.unref();
+      active.unref();
+    }
+  }
+  return {
+    run(task, signal) {
+      return new Promise((resolve, reject) => {
+        const abort = () => reject(signal.reason);
+        if (signal.aborted) return abort();
+        signal.addEventListener("abort", abort, { once: true });
+        tail = tail.then(async () => {
+          signal.removeEventListener("abort", abort);
+          if (signal.aborted) return;
+          try {
+            resolve(await execute(task, signal));
+          } catch (error62) {
+            reject(error62);
+          }
+        });
+      });
+    },
+    async dispose() {
+      closed = true;
+      await tail;
+      clearTimeout(idle);
+      await worker?.terminate();
+      worker = void 0;
+    }
+  };
+}
+
 // plugin/src/index.ts
 var readOnlyToolNames = /* @__PURE__ */ new Set([
   "wiki_orient",
@@ -31456,28 +31640,22 @@ var index_default = {
   sdkVersion: "0.1.3-dev.12",
   setup(api, config2 = {}) {
     let lastEngine;
-    let wiki;
-    const publishStatus = (engine) => {
-      if (engine) lastEngine = engine;
+    const wiki = new Wiki(api.workspaceRoot, config2);
+    let counts;
+    const publishStatus = () => {
       if (!api.reportStatus) return;
       try {
         const initialized = wiki.store.initialized();
-        const published_pages = initialized ? wiki.store.pageFiles("wiki").length : 0;
-        const pending_staging = initialized ? wiki.store.pageFiles("staging").length : 0;
         api.reportStatus({
           ...lastEngine ? { search_engine: lastEngine } : {},
           wiki_root: wiki.store.root,
           initialized,
-          published_pages,
-          pending_staging
+          ...initialized ? counts : { published_pages: 0, pending_staging: 0 }
         });
       } catch {
-        if (lastEngine) api.reportStatus({ search_engine: lastEngine });
       }
     };
-    wiki = new Wiki(api.workspaceRoot, config2, {
-      onEngine: (search_engine) => publishStatus(search_engine)
-    });
+    const executor = wikiExecutor(api.workspaceRoot, wiki.config);
     const dreamMutatedRuns = /* @__PURE__ */ new Set();
     const dreamCheckpointedRuns = /* @__PURE__ */ new Set();
     const toolNames = Object.keys(toolSpecs).filter(
@@ -31488,40 +31666,21 @@ var index_default = {
       api.registerTool(definition, {
         async invoke(input2, context) {
           try {
-            if (name === "wiki_promote_staging" && wiki.config.requireVerifyTrace && api.queryToolExecutions && context.agentSessionId && input2 && typeof input2 === "object" && typeof input2.slug === "string") {
-              const requestedSlug = input2.slug;
-              if (wiki.store.initialized()) {
-                const aliases = wiki.store.aliases();
-                const targetSlug = canonical(requestedSlug, aliases);
-                const staged = wiki.store.staging().find((item) => canonical(item.data.slug, aliases) === targetSlug);
-                if (staged) {
-                  const requiredSources = [...new Set(
-                    staged.data.entries.map((entry) => entry.source_ref.split("#")[0]).filter((p) => p.startsWith("raw/"))
-                  )];
-                  if (requiredSources.length > 0) {
-                    const settled = await collectSettledTools(api.queryToolExecutions, {
-                      agentSessionId: context.agentSessionId,
-                      ...context.runId ? { runId: context.runId } : {}
-                    });
-                    const traced = /* @__PURE__ */ new Set();
-                    for (const record2 of settled) {
-                      if (record2.toolName !== "wiki_trace" || record2.result?.outcome?.status !== "success") continue;
-                      const rawPath = extractRawPathFromTraceArgs(record2.arguments);
-                      if (rawPath) traced.add(rawPath);
-                    }
-                    const missingSources = requiredSources.filter((sourcePath) => !traced.has(sourcePath));
-                    if (missingSources.length > 0) {
-                      throw new WikiError(
-                        "E_VERIFY_TRACE_REQUIRED",
-                        `Trace every cited raw source with wiki_trace before promoting ${targetSlug}: ${missingSources.join(", ")}`,
-                        { slug: targetSlug, missing_sources: missingSources }
-                      );
-                    }
-                  }
-                }
-              }
+            let traced;
+            if (name === "wiki_promote_staging" && wiki.config.requireVerifyTrace && api.queryToolExecutions && context.agentSessionId) {
+              const settled = await collectSettledTools(api.queryToolExecutions, {
+                agentSessionId: context.agentSessionId,
+                ...context.runId ? { runId: context.runId } : {}
+              });
+              traced = settled.filter((record2) => record2.toolName === "wiki_trace" && record2.result?.outcome?.status === "success").map((record2) => extractRawPathFromTraceArgs(record2.arguments)).filter((p) => p !== void 0);
             }
-            const data = await wiki.run(name, input2, context.signal);
+            const reportCounts = Boolean(api.reportStatus) && (!counts || definition.effects !== "read");
+            const reply = await executor.run({ name, input: input2, traced, reportCounts }, context.signal);
+            if ("failure" in reply) {
+              if (reply.failure.effect !== "unknown") context.signal.throwIfAborted();
+              return reply.failure;
+            }
+            const { data, engine } = reply;
             if (context.runId) {
               if (dreamMutationToolNames.has(name)) {
                 dreamMutatedRuns.add(context.runId);
@@ -31529,7 +31688,11 @@ var index_default = {
               }
               if (name === "wiki_dream_checkpoint") dreamCheckpointedRuns.add(context.runId);
             }
-            if (definition.effects !== "read") publishStatus();
+            if (reply.counts || engine && engine !== lastEngine) {
+              counts = reply.counts ?? counts;
+              lastEngine = engine ?? lastEngine;
+              publishStatus();
+            }
             return {
               effect: definition.effects === "read" ? "none" : "applied",
               outcome: { status: "success", content: [{ type: "text", text: JSON.stringify(data) }], data }
@@ -31561,9 +31724,9 @@ var index_default = {
       api.registerCompletionGuard?.("knowledge-wiki-completion-guard", async ({ runId }) => {
         if (!wiki.store.initialized()) return { kind: "allow" };
         if (wiki.config.completionGuard === "build") {
-          const pendingStaging = wiki.store.staging();
+          const pendingStaging = wiki.store.pageFiles("staging");
           if (pendingStaging.length > 0) {
-            const slugs = pendingStaging.map((item) => item.data.slug).slice(0, 10).join(", ");
+            const slugs = pendingStaging.slice(0, 10).map((file2) => path8.basename(file2, ".md")).join(", ");
             return {
               kind: "continue",
               reason: `Pending staging proposals remain unreviewed (${pendingStaging.length}): ${slugs}`,
@@ -31604,10 +31767,11 @@ var index_default = {
     api.onDispose?.(() => {
       dreamMutatedRuns.clear();
       dreamCheckpointedRuns.clear();
+      return executor.dispose();
     });
   }
 };
-if (process.argv[1] && path8.resolve(process.argv[1]) === fileURLToPath2(import.meta.url)) {
+if (!servingWiki && process.argv[1] && path8.resolve(process.argv[1]) === fileURLToPath2(import.meta.url)) {
   const [name, input2 = "{}", config2 = "{}"] = process.argv.slice(2);
   try {
     if (!name || !Object.hasOwn(toolSpecs, name)) {

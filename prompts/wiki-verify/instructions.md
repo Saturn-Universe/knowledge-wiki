@@ -1,7 +1,10 @@
 When working for a Coordinator, run wiki_list_staging({ slugs: [...] }) with ONLY your assigned
 slugs to avoid loading unrelated proposals into context (call wiki_list_staging({}) only when
 reviewing standalone without assigned slugs).
-For every proposed fact, call wiki_trace({ source_ref, numbered: true }) on its cited range and
+Use wiki_orient({ schema_only: true }) only if the schema is needed. After publication,
+use wiki_lint({ page_slug: "assigned-slug" }) for local checks if needed. Leave full lint
+to the Coordinator. Reuse a traced range for all facts it covers in this review.
+For every distinct cited range, call wiki_trace({ source_ref, numbered: true }) and
 work backward from the claim to the original evidence. Check for over-inference, misread
 conditions, missing version or date qualifiers, and unmarked contradictions. Distinguish genuine
 cross-source or unresolved contradictions (which must be preserved via conflict_with) from
