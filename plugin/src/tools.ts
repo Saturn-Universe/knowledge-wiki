@@ -196,12 +196,12 @@ export class Wiki {
         }
         case 'wiki_prepare_batches': return this.prepare(validate(prepareInput, input), now);
         case 'wiki_upsert_page': return this.upsert(parseUpsert(input), now);
-        case 'wiki_stage_entry': return this.stage(validate(stageToolInput, input), now);
+        case 'wiki_stage_entry': return this.stage(validate(stageToolInput, input), now, signal);
         case 'wiki_list_staging':
           return this.listStaging(validate(listStagingInput, input));
-        case 'wiki_promote_staging': return this.promote(validate(promoteInput, input), now);
+        case 'wiki_promote_staging': return this.promote(validate(promoteInput, input), now, signal);
         case 'wiki_reject_staging': return this.reject(validate(rejectInput, input), now);
-        case 'wiki_resolve_conflict': return this.resolveConflict(validate(resolveInput, input), now);
+        case 'wiki_resolve_conflict': return this.resolveConflict(validate(resolveInput, input), now, signal);
         case 'wiki_commit': {
           const request = validate(commitInput, input);
           if (request.message) this.redact(request.message);
@@ -360,19 +360,20 @@ export class Wiki {
     return { slug: page.data.slug, rev: page.data.rev, status: page.data.status, path: page.path };
   }
 
-  private publishedTarget(value: string) {
+  private async publishedTarget(value: string, signal?: AbortSignal) {
     const aliases = this.store.aliases();
     const key = canonical(value, aliases);
-    const pages = this.store.pages();
+    const pages = await this.store.readPublishedPages(signal);
+    signal?.throwIfAborted();
     if (pages.some(page => page.data.slug !== key && canonical(page.data.slug, aliases) === key)) {
       fail('E_SCHEMA_VIOLATION', 'Existing pages collide with the canonical slug. Resolve aliases before writing.', { slug: key });
     }
     return { aliases, key, pages, old: pages.find(page => page.data.slug === key) };
   }
 
-  private stage(input: z.infer<typeof stageToolInput>, now: Date) {
+  private async stage(input: z.infer<typeof stageToolInput>, now: Date, signal?: AbortSignal) {
     const store = this.store;
-    const { aliases, key, old } = this.publishedTarget(input.slug);
+    const { aliases, key, old } = await this.publishedTarget(input.slug, signal);
     const {
       base_rev: expected_rev, entries, replace_existing, patch_entries, remove_entry_ids, ...proposal
     } = input;
@@ -495,9 +496,9 @@ export class Wiki {
     }) };
   }
 
-  private promote(input: z.infer<typeof promoteInput>, now: Date) {
+  private async promote(input: z.infer<typeof promoteInput>, now: Date, signal?: AbortSignal) {
     const store = this.store;
-    const { aliases, key, pages, old } = this.publishedTarget(input.slug);
+    const { aliases, key, pages, old } = await this.publishedTarget(input.slug, signal);
     const filename = `staging/${key}.md`;
     const text = store.read(filename) ?? fail('E_NOT_FOUND', 'Staging proposal not found.', { slug: key });
     const staged = parseStaging(filename, text);
@@ -536,8 +537,8 @@ export class Wiki {
     return store.commit(changes, () => ({ slug: key, rejected: true }));
   }
 
-  private resolveConflict(input: z.infer<typeof resolveInput>, now: Date) {
-    const { aliases, key, pages, old } = this.publishedTarget(input.slug);
+  private async resolveConflict(input: z.infer<typeof resolveInput>, now: Date, signal?: AbortSignal) {
+    const { aliases, key, pages, old } = await this.publishedTarget(input.slug, signal);
     if (!old) fail('E_NOT_FOUND', 'Published Wiki page not found.', { slug: key });
     if (old.data.rev !== input.expected_rev) {
       fail('E_REV_CONFLICT', 'The page revision changed.', { actual_rev: old.data.rev });
@@ -581,7 +582,13 @@ export class Wiki {
     planIndex(store, changes, published);
     planLog(store, changes, now, action);
     return store.commit(changes, () => {
-      this.rebuildDerived(published);
+      const aliases = store.aliases();
+      const updated = this.withIndex(index => {
+        if (!index.ready(aliases)) return false;
+        index.updatePages(old ? [old] : [], [page], aliases, store.recalls());
+        return true;
+      });
+      if (!updated) this.rebuildDerived(published);
       return { slug: page.data.slug, rev: page.data.rev, status: page.data.status, path: page.path };
     });
   }

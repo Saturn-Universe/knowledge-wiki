@@ -1,6 +1,6 @@
-import { mkdirSync, renameSync, rmdirSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { digest, parseStaging, serialize } from '../plugin/src/store.js';
 import { exampleQuote, exampleSource, fact, page, wikiFixture } from './helpers.js';
 
@@ -106,6 +106,56 @@ it.each(['appending unrelated bytes', 'changing the cited quote'])('blocks promo
   expect(store.read(staging)).toBe(proposal);
   expect(store.read('log.md')).toBe(log);
   expect(store.pageFiles()).toEqual([]);
+});
+
+it('publishes into a ready index without enumerating raw files or losing unrelated documents', async () => {
+  const { wiki, store } = await wikiFixture();
+  await wiki.run('wiki_upsert_page', page({ slug: 'other' }));
+  await wiki.run('wiki_rebuild_index', {});
+  await wiki.run('wiki_stage_entry', page({ links: ['other'] }));
+  const scan = vi.spyOn(store, 'rawPaths');
+  await wiki.run('wiki_promote_staging', { slug: 'nginx', expected_base_rev: 0 });
+  expect(scan).not.toHaveBeenCalled();
+  const db = new DatabaseSync(store.resolve('.wiki-index.sqlite'), { readOnly: true });
+  try {
+    expect(db.prepare('SELECT path FROM documents ORDER BY path').all().map(r => r.path))
+      .toEqual([exampleSource, published, 'wiki/entities/other.md']);
+    expect(db.prepare('SELECT from_slug, to_slug FROM links').all())
+      .toEqual([{ from_slug: 'nginx', to_slug: 'other' }]);
+  } finally { db.close(); }
+});
+
+it('keeps the writer lock across a scan and leaves staging intact on cancellation', async () => {
+  const { wiki, store } = await wikiFixture();
+  await wiki.run('wiki_stage_entry', page());
+  const controller = new AbortController();
+  const read = store.readPublishedPages.bind(store);
+  const lock = store.resolve('.wiki-lock');
+  vi.spyOn(store, 'readPublishedPages').mockImplementationOnce(async signal => {
+    const pages = await read(signal);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(existsSync(lock)).toBe(true);
+    controller.abort();
+    return pages;
+  });
+  await expect(wiki.run('wiki_promote_staging', { slug: 'nginx', expected_base_rev: 0 }, controller.signal))
+    .rejects.toMatchObject({ name: 'AbortError' });
+  expect(existsSync(lock)).toBe(false);
+  expect(store.read(staging)).toBeDefined();
+  expect(store.read(published)).toBeUndefined();
+  expect(store.pending()).toBe(false);
+});
+
+it('rebuilds a missing index on promotion and keeps previously published pages searchable', async () => {
+  const { wiki, store } = await wikiFixture();
+  await wiki.run('wiki_upsert_page', page({ slug: 'other', title: 'PriorDocument' }));
+  await wiki.run('wiki_stage_entry', page());
+  renameSync(store.resolve('.wiki-index.sqlite'), store.resolve('.wiki-test-index.tmp'));
+  await wiki.run('wiki_promote_staging', { slug: 'nginx', expected_base_rev: 0 });
+  await expect(wiki.run('wiki_search', { query: 'PriorDocument' })).resolves.toMatchObject({
+    results: [{ slug: 'other' }],
+  });
+  expect(store.pending()).toBe(false);
 });
 
 it('recovers a promotion when replacing SQLite is interrupted', async () => {

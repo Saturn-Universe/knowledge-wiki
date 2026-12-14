@@ -28931,7 +28931,7 @@ var Store = class {
       throw error62;
     });
     try {
-      return work();
+      return await work();
     } finally {
       await release();
     }
@@ -28988,6 +28988,23 @@ var Store = class {
   }
   pages(layer = "wiki") {
     const pages = this.pageFiles(layer).map((file2) => parsePage(file2, this.read(file2)));
+    return this.checkPages(layer, pages);
+  }
+  // Yield to Host IPC, cancellation and the lock heartbeat without releasing the writer lock.
+  async readPublishedPages(signal) {
+    const pages = [];
+    let until = performance.now() + 12;
+    for (const file2 of this.pageFiles()) {
+      pages.push(parsePage(file2, this.read(file2)));
+      if (performance.now() >= until) {
+        await new Promise((resolve) => setImmediate(resolve));
+        signal?.throwIfAborted();
+        until = performance.now() + 12;
+      }
+    }
+    return this.checkPages("wiki", pages);
+  }
+  checkPages(layer, pages) {
     if (new Set(pages.map((page) => page.data.slug)).size !== pages.length) {
       fail("E_SCHEMA_VIOLATION", `Duplicate slugs in ${layer}/.`);
     }
@@ -30506,8 +30523,9 @@ var SearchIndex = class {
     if (this.engine === "fts5-bm25") this.db.prepare(`DELETE FROM ${kind}_fts WHERE path = ?`).run(path9);
     this.db.prepare("DELETE FROM documents WHERE path = ?").run(path9);
   }
+  // Rebuild starts with empty tables. Deleting by UNINDEXED path before each
+  // insert would scan a growing FTS table once for every source file.
   put(row) {
-    this.remove(row.path, row.kind);
     this.db.prepare("INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
       row.path,
       row.kind,
@@ -30542,7 +30560,6 @@ var SearchIndex = class {
       last_recalled_at: recall?.last_recalled_at ?? null,
       recall_count: recall?.recall_count ?? 0
     });
-    this.removeEdges(data.slug);
     const { links, relations } = pageEdges(page, aliases);
     const insertLink = this.db.prepare("INSERT INTO links VALUES (?, ?)");
     for (const link of links) insertLink.run(data.slug, link);
@@ -30586,16 +30603,15 @@ var SearchIndex = class {
   }
   updatePages(removed, pages, aliases, recalls) {
     this.transaction(() => {
-      for (const page of removed) {
-        this.remove(page.path, "wiki");
-        this.removeEdges(page.data.slug);
-      }
+      const affected = [...removed, ...pages];
+      for (const path9 of new Set(affected.map((page) => page.path))) this.remove(path9, "wiki");
+      for (const slug2 of new Set(affected.map((page) => page.data.slug))) this.removeEdges(slug2);
       for (const page of pages) this.putPage(page, aliases, Object.hasOwn(recalls, page.data.slug) ? recalls[page.data.slug] : void 0);
     });
   }
   updateRaw(removed, changed) {
     this.transaction(() => {
-      for (const filename of removed) this.remove(filename, "raw");
+      for (const filename of /* @__PURE__ */ new Set([...removed, ...changed.map((file2) => file2.path)])) this.remove(filename, "raw");
       for (const file2 of changed) this.putRaw(file2);
     });
   }
@@ -30852,15 +30868,15 @@ var Wiki = class {
         case "wiki_upsert_page":
           return this.upsert(parseUpsert(input2), now);
         case "wiki_stage_entry":
-          return this.stage(validate2(stageToolInput, input2), now);
+          return this.stage(validate2(stageToolInput, input2), now, signal);
         case "wiki_list_staging":
           return this.listStaging(validate2(listStagingInput, input2));
         case "wiki_promote_staging":
-          return this.promote(validate2(promoteInput, input2), now);
+          return this.promote(validate2(promoteInput, input2), now, signal);
         case "wiki_reject_staging":
           return this.reject(validate2(rejectInput, input2), now);
         case "wiki_resolve_conflict":
-          return this.resolveConflict(validate2(resolveInput, input2), now);
+          return this.resolveConflict(validate2(resolveInput, input2), now, signal);
         case "wiki_commit": {
           const request = validate2(commitInput, input2);
           if (request.message) this.redact(request.message);
@@ -31019,18 +31035,19 @@ var Wiki = class {
     });
     return { slug: page.data.slug, rev: page.data.rev, status: page.data.status, path: page.path };
   }
-  publishedTarget(value) {
+  async publishedTarget(value, signal) {
     const aliases = this.store.aliases();
     const key = canonical(value, aliases);
-    const pages = this.store.pages();
+    const pages = await this.store.readPublishedPages(signal);
+    signal?.throwIfAborted();
     if (pages.some((page) => page.data.slug !== key && canonical(page.data.slug, aliases) === key)) {
       fail("E_SCHEMA_VIOLATION", "Existing pages collide with the canonical slug. Resolve aliases before writing.", { slug: key });
     }
     return { aliases, key, pages, old: pages.find((page) => page.data.slug === key) };
   }
-  stage(input2, now) {
+  async stage(input2, now, signal) {
     const store = this.store;
-    const { aliases, key, old } = this.publishedTarget(input2.slug);
+    const { aliases, key, old } = await this.publishedTarget(input2.slug, signal);
     const {
       base_rev: expected_rev,
       entries,
@@ -31171,9 +31188,9 @@ var Wiki = class {
       };
     }) };
   }
-  promote(input2, now) {
+  async promote(input2, now, signal) {
     const store = this.store;
-    const { aliases, key, pages, old } = this.publishedTarget(input2.slug);
+    const { aliases, key, pages, old } = await this.publishedTarget(input2.slug, signal);
     const filename = `staging/${key}.md`;
     const text = store.read(filename) ?? fail("E_NOT_FOUND", "Staging proposal not found.", { slug: key });
     const staged = parseStaging(filename, text);
@@ -31221,8 +31238,8 @@ var Wiki = class {
     planLog(store, changes, now, `reject ${key} reason=${JSON.stringify(input2.reason)}`);
     return store.commit(changes, () => ({ slug: key, rejected: true }));
   }
-  resolveConflict(input2, now) {
-    const { aliases, key, pages, old } = this.publishedTarget(input2.slug);
+  async resolveConflict(input2, now, signal) {
+    const { aliases, key, pages, old } = await this.publishedTarget(input2.slug, signal);
     if (!old) fail("E_NOT_FOUND", "Published Wiki page not found.", { slug: key });
     if (old.data.rev !== input2.expected_rev) {
       fail("E_REV_CONFLICT", "The page revision changed.", { actual_rev: old.data.rev });
@@ -31273,7 +31290,13 @@ var Wiki = class {
     planIndex(store, changes, published);
     planLog(store, changes, now, action);
     return store.commit(changes, () => {
-      this.rebuildDerived(published);
+      const aliases = store.aliases();
+      const updated = this.withIndex((index) => {
+        if (!index.ready(aliases)) return false;
+        index.updatePages(old ? [old] : [], [page], aliases, store.recalls());
+        return true;
+      });
+      if (!updated) this.rebuildDerived(published);
       return { slug: page.data.slug, rev: page.data.rev, status: page.data.status, path: page.path };
     });
   }

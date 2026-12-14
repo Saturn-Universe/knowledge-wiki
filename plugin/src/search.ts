@@ -195,8 +195,9 @@ export class SearchIndex {
     this.db.prepare('DELETE FROM documents WHERE path = ?').run(path);
   }
 
+  // Rebuild starts with empty tables. Deleting by UNINDEXED path before each
+  // insert would scan a growing FTS table once for every source file.
   private put(row: RecordRow) {
-    this.remove(row.path, row.kind);
     this.db.prepare('INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
       row.path, row.kind, row.slug, row.title, row.body, row.type, row.tags, row.status,
       row.last_recalled_at, row.recall_count,
@@ -215,7 +216,6 @@ export class SearchIndex {
       type: data.type, tags: JSON.stringify(data.tags), status: data.status,
       last_recalled_at: recall?.last_recalled_at ?? null, recall_count: recall?.recall_count ?? 0,
     });
-    this.removeEdges(data.slug);
     const { links, relations } = pageEdges(page, aliases);
     const insertLink = this.db.prepare('INSERT INTO links VALUES (?, ?)');
     for (const link of links) insertLink.run(data.slug, link);
@@ -252,17 +252,16 @@ export class SearchIndex {
 
   updatePages(removed: Page[], pages: Page[], aliases: Record<string, string>, recalls: Recalls) {
     this.transaction(() => {
-      for (const page of removed) {
-        this.remove(page.path, 'wiki');
-        this.removeEdges(page.data.slug);
-      }
+      const affected = [...removed, ...pages];
+      for (const path of new Set(affected.map(page => page.path))) this.remove(path, 'wiki');
+      for (const slug of new Set(affected.map(page => page.data.slug))) this.removeEdges(slug);
       for (const page of pages) this.putPage(page, aliases, Object.hasOwn(recalls, page.data.slug) ? recalls[page.data.slug] : undefined);
     });
   }
 
   updateRaw(removed: string[], changed: RawFile[]) {
     this.transaction(() => {
-      for (const filename of removed) this.remove(filename, 'raw');
+      for (const filename of new Set([...removed, ...changed.map(file => file.path)])) this.remove(filename, 'raw');
       for (const file of changed) this.putRaw(file);
     });
   }

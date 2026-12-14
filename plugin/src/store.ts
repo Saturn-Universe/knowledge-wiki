@@ -170,7 +170,7 @@ export class Store {
       if (error.code === 'ELOCKED') fail('E_BUSY', 'The Wiki is busy. Retry the operation.');
       throw error;
     });
-    try { return work(); }
+    try { return await work(); }
     finally { await release(); }
   }
 
@@ -238,6 +238,25 @@ export class Store {
 
   pages(layer = 'wiki'): Page[] {
     const pages = this.pageFiles(layer).map(file => parsePage(file, this.read(file)!));
+    return this.checkPages(layer, pages);
+  }
+
+  // Yield to Host IPC, cancellation and the lock heartbeat without releasing the writer lock.
+  async readPublishedPages(signal?: AbortSignal) {
+    const pages: Page[] = [];
+    let until = performance.now() + 12;
+    for (const file of this.pageFiles()) {
+      pages.push(parsePage(file, this.read(file)!));
+      if (performance.now() >= until) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+        signal?.throwIfAborted();
+        until = performance.now() + 12;
+      }
+    }
+    return this.checkPages('wiki', pages);
+  }
+
+  private checkPages(layer: string, pages: Page[]) {
     if (new Set(pages.map(page => page.data.slug)).size !== pages.length) {
       fail('E_SCHEMA_VIOLATION', `Duplicate slugs in ${layer}/.`);
     }
