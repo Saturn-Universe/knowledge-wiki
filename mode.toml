@@ -7,6 +7,13 @@ license = "AGPL-3.0-only"
 homepage = "https://github.com/Saturn-Universe/knowledge-wiki"
 description = "Compile, verify, query, and maintain a source-backed local Knowledge Wiki."
 
+[[commands]]
+name = "wiki"
+description = "管理知识库"
+scope = "workspace"
+mode = "wiki-build@1"
+plugin = "knowledge-wiki"
+
 [modes."wiki-build@1"]
 display_name = "Knowledge Wiki Build"
 description = "Coordinate source extraction, independent review, and Wiki publication."

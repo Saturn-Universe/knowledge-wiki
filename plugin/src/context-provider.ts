@@ -2,14 +2,15 @@ import { INDEX_LIMIT, topicMap } from './store.js';
 import type { Store } from './store.js';
 import { lines } from './types.js';
 
-export function contextProvider(store: Store) {
+export function contextProvider(initial: Store, select?: (runId?: string) => { store: Store }) {
   const id = 'knowledge-wiki-index';
   const version = '1';
   const priority = 50;
   const guide = 'Use wiki_search, wiki_read and wiki_trace for details and sources.';
   return {
     id, version, phase: 'extensions' as const, priority, required: false, timeoutMs: 1_000,
-    async collect() {
+    async collect(input?: { runId?: string }) {
+      const store = select?.(input?.runId).store ?? initial;
       const background: { id: string; source: string; priority: number; text: string; required: boolean }[] = [];
       const result = { providerId: id, version, prompt: [], background, tools: [], relevantTurnIds: [] };
       if (!store.initialized() || store.pending()) return result;

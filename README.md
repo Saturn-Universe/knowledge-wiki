@@ -8,192 +8,105 @@
 
 # Saturn Knowledge Wiki 0.1.0
 
-这是一个可独立安装的 Saturn Mode Bundle v1 包。`mode.toml` 顶部的 `[bundle]` 声明 `schema_version = 1`、版本 `0.1.0`，最低要求 Saturn `0.1.3-dev.10`（SDK `0.1.3-dev.12`）。`wiki-build@1` 组织 Extractor 暂存带证据的事实，再派 `wiki-verify@1` 独立审核发布。`wiki-query@1` 检索已发布页面并按需回查原文。`wiki-dream@1` 使用本地语料纠偏、修链、合并重复页和归档失效知识。目标 Plugin API 为 v1。
+把项目文档、会议记录和技术决策整理成一个能直接提问的本地知识库。Saturn 核对原文后再发布页面，回答时能指到具体文件和行号。
 
-建库默认使用 `low` 推理档位提取资料，独立核验使用 `high`。本地 `config.toml` 中的 Mode 推理配置优先于这些默认值。
+> **问**　导出链接为什么只保留七天？
+>
+> **答**　团队决定限制旧链接的访问时间，所以导出链接会在生成七天后失效。
+>
+> **出处**　`raw/primary/export.md#L2`
 
-## 安装
+下面用这份笔记跑一遍。已经有 Wiki 了？可以直接[让多个项目共用一个库](#让多个项目共用一个库)。
 
-推荐使用 Saturn 的 Mode 命令。仓库已提交自包含的 `plugin/index.mjs`；只有修改源码后才需要在仓库根目录重新运行 `npm ci` 和 `npm run build`。校验并安装当前目录：
+## 从一份笔记开始
 
-```bash
-saturn mode check .
-saturn mode install .
-```
+### 1. 安装
 
-也可以直接从 GitHub 安装：
+在系统终端运行一次。需要 [Saturn](https://github.com/Saturn-Universe/Saturn) 和一个已连接的模型。
 
 ```bash
 saturn mode install https://github.com/Saturn-Universe/knowledge-wiki
 ```
 
-插件使用 Node.js 22.13 或更新版本的内置 SQLite。Saturn `0.1.3-dev.10+` 宿主使用 Node.js 26，并提供持久化 Completion Guard、`queryToolExecutions`、`ask_operator`、按角色作用域的 Context Provider 以及 Mode 级 `retry`/`compaction` 配置。低于该版本的 Saturn 请先升级。
+### 2. 放入资料
 
-需要手工放置时，可用下面的命令。目录内有同名文件时会更新该 Mode 包。
+选一个空文件夹试用。在里面新建 `.saturn-wiki/raw/primary/export.md`，把下面两行保存进去。
 
-PowerShell 安装命令如下。
+> [!NOTE]
+> 已经配置过共享库？先在 Saturn 里用 `/wiki status` 确认目录。想单独试用这个例子，可以在这个空文件夹里执行 `/wiki use local`，结束后用 `/wiki reset` 恢复默认配置。
 
-```powershell
-$mode = Join-Path ($env:SATURN_HOME ?? (Join-Path $HOME '.saturn')) 'modes/knowledge-wiki'; New-Item -ItemType Directory -Force (Join-Path $mode 'plugin') | Out-Null; Copy-Item .\package.json, .\mode.toml, .\templates, .\skills, .\prompts -Destination $mode -Recurse -Force; Copy-Item .\plugin\index.mjs -Destination (Join-Path $mode 'plugin') -Force
+```markdown
+# 导出链接
+2026-04-01 起，为限制旧链接的访问时间，导出链接在生成七天后失效。
 ```
 
-Bash 安装命令如下。
+也可以换成自己的 Markdown 笔记。先用一两份适合发给所选模型的资料试跑，确认效果后再添加更多。
+
+### 3. 建库
+
+在刚才的文件夹里打开终端，运行以下命令。
 
 ```bash
-mode="${SATURN_HOME:-$HOME/.saturn}/modes/knowledge-wiki"; mkdir -p "$mode/plugin" && cp -R package.json mode.toml templates skills prompts "$mode/" && cp plugin/index.mjs "$mode/plugin/"
+saturn --mode wiki-build@1
 ```
 
-在目标工作区打开 Saturn，用 `/mode wiki-build@1` 入库、`/mode wiki-query@1` 查询、`/mode wiki-verify@1` 手动处理待审页，或用 `/mode wiki-dream@1` 开展离线维护。默认知识库路径是工作区下的 `.saturn-wiki`。把原始文档放进该目录的 `raw/`。首次运行时 Build 可以派一个 Worker 初始化，也可以在目标工作区调用已安装的 CLI。
+进入 Saturn 后，发送这条消息。
 
-```bash
-node "${SATURN_HOME:-$HOME/.saturn}/modes/knowledge-wiki/plugin/index.mjs" wiki_init '{"initGit":true}'
-node "${SATURN_HOME:-$HOME/.saturn}/modes/knowledge-wiki/plugin/index.mjs" wiki_dream_status
-node "${SATURN_HOME:-$HOME/.saturn}/modes/knowledge-wiki/plugin/index.mjs" wiki_archive '{"slug":"retired-proxy","expected_rev":3,"reason":"Proxy configuration retired"}'
-node "${SATURN_HOME:-$HOME/.saturn}/modes/knowledge-wiki/plugin/index.mjs" wiki_commit '{"message":"Publish reviewed Wiki changes"}'
-node "${SATURN_HOME:-$HOME/.saturn}/modes/knowledge-wiki/plugin/index.mjs" wiki_rebuild_index
-```
+> 使用默认模板初始化知识库，整理刚放入的笔记，核对原文后发布。完成时告诉我发布了哪些页面。
 
-直接调用时，参数依次为工具名、JSON 输入和可选的 JSON 插件配置。相对路径以当前工作区为基准。
+等 Saturn 报告发布结果。打开 `.saturn-wiki/wiki/` 就能看到生成的 Markdown 页面，原始笔记仍在 `raw/` 里。
 
-## 配置和领域 Schema
+### 4. 提问
 
-可在受信任的 `$SATURN_HOME/config.toml` 内覆盖包的配置。自定义目录时，给四个 Mode 配置相同的 `wikiRoot`。Build、Verify 和 Dream 使用相同的脱敏规则。
+在 Saturn 输入框里单独发送 `/mode wiki-query@1`，切换后再问。
 
-```toml
-[modes."wiki-build@1".plugins."knowledge-wiki".config]
-wikiRoot = "docs/knowledge"
-freshnessWarnDays = 45
-redactPatterns = ['\bfixture_id=[a-f0-9]{64}\b']
-redactAllowlist = ['^fixture_id=[a-f0-9]{64}$']
+> 导出链接为什么只保留七天？请引用原文，给出文件名和行号。
 
-[modes."wiki-query@1".plugins."knowledge-wiki".config]
-wikiRoot = "docs/knowledge"
-freshnessWarnDays = 45
+核对回答能否指到 `raw/primary/export.md#L2`。再问一句「谁批准了这个决定？」。笔记里没写批准人，Saturn 应当说明知识库中未收录。
 
-[modes."wiki-verify@1".plugins."knowledge-wiki".config]
-wikiRoot = "docs/knowledge"
-freshnessWarnDays = 45
-redactPatterns = ['\bfixture_id=[a-f0-9]{64}\b']
-redactAllowlist = ['^fixture_id=[a-f0-9]{64}$']
+## 日常使用
 
-[modes."wiki-dream@1".plugins."knowledge-wiki".config]
-wikiRoot = "docs/knowledge"
-freshnessWarnDays = 45
-dreamMinHours = 24
-dreamMinActivity = 5
-redactPatterns = ['\bfixture_id=[a-f0-9]{64}\b']
-redactAllowlist = ['^fixture_id=[a-f0-9]{64}$']
-```
+| 我想做什么 | 在 Saturn 里输入 | 接着告诉它 |
+| --- | --- | --- |
+| 整理新增或改过的资料 | `/mode wiki-build@1` | 整理这次更新的笔记，列出与旧结论冲突的地方。 |
+| 查一个决定的依据 | `/mode wiki-query@1` | 这个规则从哪天开始生效？给我看原文。 |
+| 处理待审核的页面 | `/mode wiki-verify@1` | 检查待审页面，告诉我哪些说法还缺证据。 |
+| 清理积累的问题 | `/mode wiki-dream@1` | 先检查重复页和失效链接，只列建议，暂时别改。 |
 
-初始化可传 `schemaTemplatePath`、`entityTypes` 和 `tagTaxonomy`。也可以从 [默认 SCHEMA.md](templates/default-schema.md) 派生新模板。保留 YAML 头中的白名单和规则字段，用正文描述领域范围、内容准入和标签用法。
+平时用 **Build** 和 **Query** 就够了。Build 会自动安排独立审核。更新资料时，把新文件放进库里的 `raw/`，保留仍被引用的旧版本，再运行 Build。
 
-```yaml
----
-entityTypes: [service, decision]
-tagTaxonomy: [deployment, reliability]
-relationTypes: [depends-on, replaces]
-typeDirectories:
-  service: entities
-  decision: decisions
-minEntries: 1
-freshnessWarnDays: 30
----
-# 服务运维知识库
-```
+## 让多个项目共用一个库
 
-`typeDirectories` 将自定义类型映射到 `entities`、`concepts`、`decisions` 或 `conflicts`。未指定映射的自定义类型放进 `entities`。在 `aliases.json` 中定义别名，例如 `{"pg":"postgresql"}`。可以使用别名链，链必须终止于规范 slug。
+默认情况下，每个项目都使用自己的 `.saturn-wiki/`。要在另一个项目里查到刚才的笔记，只需两步。
 
-插件默认拦截常见云 API Key、PEM/SSH 私钥和 Bearer Token。配置中的 `redactPatterns` 扩展检测规则。`redactAllowlist` 对每一个命中的字符串应用豁免表达式，建议用锚点限定完整的安全值。SHA-256 本身允许存储。上例演示自定义规则覆盖技术指纹字段时，怎样仅豁免该字段的匹配值。查询原文工具返回语料原文，放入 `raw/` 的内容应适合当前工作区可见范围。
+1. 在原项目的 Saturn 里输入 `/wiki import research` 并确认。Saturn 会复制当前项目的 `.saturn-wiki/`，把这个项目切换到新库 `research`，保留原库。
+2. 在另一个项目的 Saturn 里输入 `/wiki use research` 并确认。切换到 Query，就能问同一个问题。以后两个项目的 Build 都会写入 `research`。
 
-省略 `relationTypes` 或设为 `[]` 时，页面继续使用普通 Wiki 链接。声明关系类型后，可在 `wiki_stage_entry` 或 `wiki_upsert_page` 中提供以下数据。提供 `relations` 时替换页面整组关系，省略时保留，传空数组可清空。只修订现有页的关系时，用 `wiki_upsert_page` 并传当前 `expected_rev` 与 `entries: []`。晋升时会再次校验白名单，并把目标别名解析为规范 slug。目标须与本页不同，备注最多 160 字并通过脱敏检查。
+输入 **`/wiki`** 就能从菜单选择或创建库。`/wiki status` 会显示实际目录和页面数量。要给共享库添加资料，打开这个目录下的 `raw/`。
 
-```yaml
-relations:
-  - type: depends-on
-    target: config-store
-    note: Deployments read feature settings from this service.
-```
-
-关系保存在 Markdown 和本地 SQLite。沿 `wiki_read` 的入边和出边逐页读取可以走多跳。`wiki_lint` 用 `broken-relation` 报告指向缺失或已归档页面的关系。
-
-## 工具与工作流
-
-| 工具 | 输入要点 |
+| 你的情况 | 选择 |
 | --- | --- |
-| `wiki_init` | 可选的 `schemaTemplatePath`、`entityTypes`、`tagTaxonomy`、`initGit`，默认 `initGit: false`。 |
-| `wiki_orient` | 读取 Schema、索引或主题地图，以及最近 20 条操作记录。提取资料时用 `schema_only: true` 仅读取 Schema。 |
-| `wiki_import_raw` | Build 主代理和 Worker 可传导出凭据 `{path, sha256}`。只导入工作区 `.saturn-wiki/raw/ctf/<event>/<file>.md`，可在 Build 插件配置中设置 `workspaceImportDir` 修改来源目录。目标固定在 Wiki 的 `raw/ctf/` 下，同内容可重试，异内容同名拒绝覆盖。导入后以返回的 `source_ref` 调用 `wiki_trace`。 |
-| `wiki_prepare_batches` | 按 SHA-256 跳过未变更文件，返回每份原文的 `bytes`、`total_lines` 与 `preview` 轻摘要，可传 `entities_by_path`、`trust_by_path`。用 `force: true` 重新发出上次未完成的批次。 |
-| `wiki_upsert_page` | 保留 Phase A 的 CLI 运维入口。建页传 `slug`、`title`、`type`、`entries`，更新另传 `expected_rev`。可选 `tags`、`status`、`confidence`、`trust_tier`、`sources` 和 `links`。 |
-| `wiki_stage_entry` | 建议新页传 `slug`、`title`、`type`、`entries`，更新传 `slug`、`entries` 和当前 `base_rev`。支持 `patch_entries: true`（含可选 `remove_entry_ids`）与 `replace_existing: true` 原地修订待审提案。可选 `tags`、`trust_tier`、`confidence`、`sources` 和 `links`。 |
-| `wiki_list_staging` | 返回提案事实、原文路径、冲突标记、暂存基础修订号与正式修订号。 |
-| `wiki_promote_staging` | 传 `slug`、`expected_base_rev`，可选 `verification_note`。通过原文 SHA-256、修订号与（`requireVerifyTrace: true` 时的）`wiki_trace` 执行记录复查后发布。 |
-| `wiki_reject_staging` | 传 `slug` 和 `reason`，清理暂存并写审计日志。 |
-| `wiki_resolve_conflict` | 传 `slug`、`expected_rev`、`winning_entry_id`、`superseded_entry_id`、`resolved_on`，可选 `resolution_note` 和带完整溯源的 `resolution_entry`。 |
-| `wiki_search` | 传 `query`，可用 `type`、`tags`、`status`、`limit`。用 `scope` 选择 `wiki`、`raw` 或 `all`。未指定时，`include_raw: true` 回退到原文。 |
-| `wiki_read` | 按 `slug` 或别名读已发布页，返回 `freshness_warning`、`line_count`、`remaining_lines`、普通入链 `inbound_links`、类型化出边 `outbound_relations` 与入边 `inbound_relations`。 |
-| `wiki_trace` | 传 `source_ref`，支持整个原文、单行或连续行，如 `raw/nginx.md#L2-L4`；支持 `numbered: true` 带行号前缀、`max_lines` 分页（大文件自动截断并返回 `next_source_ref`）与越界末行自动截断到 EOF。 |
-| `wiki_lint` | 检查索引、入链、原文、待审提案和 Git 状态，按严重级别返回全库计数和默认 25 条问题。支持 `summary_only`、`path_prefix`、`code`、`severity`、`limit`（最多 100）和 `offset`。用 `next_offset` 继续读取，`matched` 为过滤后的总数。传 `page_slug` 可单独检查一篇已发布页面的内容、出链和证据，结果标记为 `scope: "page"`。全库索引、入链和跨页检查仍需在最终验收时省略 `page_slug` 执行。 |
-| `wiki_archive` | 传 `slug` 和可选的 `expected_rev`、`reason`，将原页移入归档并标记其他已发布页面的入链。 |
-| `wiki_rebuild_index` | 重建 Markdown 目录和 SQLite。恢复中断的文件事务后再重建。 |
-| `wiki_commit` | 可选 `message`、`init_repo`。仅提交受控知识文件。工作树无受控变更时返回 `no_changes: true`。 |
-| `wiki_dream_status` | 返回双门控状态、计时和活动数、lint 计数、待归档候选页、断链页、孤儿页、冲突页和过期待审提案数。 |
-| `wiki_repair_links` | 传 `slug`、`expected_rev`，按需传 `replace_links: [{from, to}]`、`add_links`、`remove_links`、`register_aliases`。替换与新增的目标必须使用已发布的规范 slug。 |
-| `wiki_merge_pages` | 传 `source_slug`、`target_slug`、`expected_source_rev`、`expected_target_rev` 和可选的 `reason`。保留事实溯源，重定向入链与旧别名，将来源页归档。 |
-| `wiki_dream_checkpoint` | 传 `summary` 和可选的 `actions_taken`，追加审计日志并重置活动基线。 |
+| 准备从零开始 | `/wiki create research`，首次 Build 时初始化 |
+| 已经有一个库，想在原处继续维护 | `/wiki connect research <库的绝对路径>`，保留原来的 Git 历史 |
+| 想保留原库，单独维护一个副本 | `/wiki import research`，可在库名后指定源库绝对路径 |
+| 想切回项目自己的库 | `/wiki use local`，或用 `/wiki reset` 恢复默认配置 |
 
-1. Build Coordinator 先运行 `wiki_prepare_batches`，给并行 Extractor 分配互斥的 `exclusive_slugs`，再逐个派发 `parallel:false` 批次。Extractor 用 `wiki_stage_entry` 写待审提案，同一 slug 同时保留一个提案。Coordinator 可用 `team_steer_member` 和 `team_stop_member` 调整运行中的任务。Worker 可用 `team_notify_parent` 汇报进度。
-2. Coordinator 用 `wiki_list_staging` 获取待审列表，经 `spawn_team` 在 `members[].modeRef` 指定 `wiki-verify@1`。Verifier 对每条事实调用 `wiki_trace`，核对摘录、上下文、适用条件、版本和矛盾，随后晋升或驳回。存在未关闭的冲突时，发布页状态为 `conflict`。裁决关闭败方的有效区间，最后一对冲突关闭后页面恢复 `verified`。
-3. 审核完成后运行 `wiki_lint`。`stale-staging` 提示提案已跨过新鲜度窗口或正式页修订已变化。已配置独立 Git 时，`uncommitted-changes` 提示有知识文件待提交。Coordinator 调用 `wiki_commit` 将本轮已审核的改动归入同一个提交。
+接入同一库的项目可以读写同一批资料。切换前请结束这个工作区的所有任务。导入会重建索引，同名库不会被覆盖，原库和副本之间不会自动同步。
 
-入库批次接受 `entities_by_path`，例如 `{"raw/nginx.md":["nginx"]}`。共享同一规范实体的文档合并给一个 Worker。无法确定实体归属的文档放在串行队列。来源信任级别设为 `primary`、`secondary` 或 `unverified`，可由 `trust_by_path` 覆盖。目录名为 `primary/` 与 `secondary/` 的文档有对应默认级别，其余使用 `unverified`。
+<details>
+<summary>找不到 /wiki，或切换后看不到笔记？</summary>
 
-每条事实至少提供以下字段。插件将原文 SHA-256 写入页面的 `sources` 和事实的 `source_sha256`。
+- `/wiki` 需要同时支持插件命令的 Saturn 和 Knowledge Wiki。请在本地全屏终端的空闲主会话中使用，也可按 Ctrl+P 搜索「管理知识库」。旧版仍可按上面的 Build 和 Query 步骤使用项目本地库。
+- 用 `/wiki status` 对照两边的目录。Windows 和 WSL 默认使用不同的用户目录，库名相同也可能指向不同位置。
+- 原文已经放好但没有发布页时，回到 Build 查看审核结果。只复制笔记不会自动建库。
 
-```json
-{
-  "id": "F-01",
-  "claim": "Nginx keeps upstream connections open for 60 seconds.",
-  "valid_from": "2025-03-01",
-  "valid_to": null,
-  "source_ref": "raw/nginx.md#L2",
-  "as_of": "2025-03-01",
-  "evidence_quote": "Nginx keeps upstream connections open for 60 seconds."
-}
-```
+</details>
 
-`as_of` 是证据对应的日期，`valid_from` 和 `valid_to` 是事实生效区间。替换时在新条目传 `supersede_entry_id`，新条目的起始日会成为旧事实的排除式结束日。发现矛盾时传 `conflict_with` 指向同页另一条事实。暂存前按合并后的正式页检查白名单、脱敏、溯源和 200 行上限。审核期间原文发生字节变化会返回 `E_PROVENANCE_FAILED`，正式修订变化会返回 `E_REV_CONFLICT`。驳回后可按当前原文和修订重新暂存。
+<details>
+<summary>从源码安装、更新或自定义知识库</summary>
 
-## Dreaming 离线维护
+在仓库根目录运行 `saturn mode check .` 和 `saturn mode install .`。安装包已包含编译好的插件。更新已有安装时，先确认安装目录里没有要保留的修改，再加 `--force`。
 
-1. 进入 `wiki-dream@1` 后先调用 `wiki_dream_status`。默认距上次维护至少 24 小时且累计至少 5 次活动才运行。活动数为新增变更日志条目和 `raw/` 内新增、修改、删除的文件数之和。首次有活动即可运行。也可明确要求强制维护。
-2. 调用 `wiki_lint`，按 error、warning、info 处理。用 `wiki_trace` 对照原文，以 `wiki_upsert_page` 和 `supersede_entry_id` 发布带证据的新事实。用 `wiki_repair_links` 修复断链和连接孤儿页，用 `wiki_merge_pages` 合并确认重复的页。确认过期、零召回且来源失效后，用 `wiki_archive` 记录原因并归档。
-3. 重跑 `wiki_lint` 并报告剩余问题。仅用于已过期或归档事实的原文漂移保留为警告，仍支撑当前事实的漂移继续报错。
-4. 已有独立 Git 时调用一次 `wiki_commit`，最后调用 `wiki_dream_checkpoint`。摘要、原因和页面内容均经过脱敏检查。修链和合并都校验修订号与 200 行上限。
+[进阶参考](REFERENCE.md) 包含安装选项、存储路径、自定义模板、Git 回滚、索引恢复和工具参数。
 
-## 独立 Git 与回滚
-
-在初始化时传 `initGit: true`，或在已初始化的 Wiki 调用 `wiki_commit` 并传 `init_repo: true`。两种方式都在 `wikiRoot` 内建立独立仓库。已有外层 Git 时仍需显式初始化，缺少本地 `.git` 会返回 `E_GIT_NOT_INITIALIZED`。提交可使用现有身份配置，缺失时仅在当次命令中补齐身份。
-
-提交范围包括 `SCHEMA.md`、`index.md`、`aliases.json`、`log*.md`、`_meta/topic-map.md`、`_meta/topics/`、`wiki/`、`_archive/`、`raw/manifest.json` 和 `.gitignore`。暂存提案、原文语料、本地 SQLite、召回计数、Dreaming 状态 `_meta/dream-state.json` 和事务临时文件保留在工作树。回滚已发布批次时，先在 Wiki 仓库执行 `git -C .saturn-wiki revert <提交SHA>`，再从工作区调用 `node plugin/index.mjs wiki_rebuild_index`，让查询结果与回滚后的 Markdown 一致。
-
-Dreaming 在提交后写入 checkpoint 审计行，因此该行随下一次 Wiki 提交入库。如果要立即回滚 Dreaming 提交，先暂存本地日志改动，例如 `git -C .saturn-wiki stash push -m "Dream checkpoint audit" -- 'log*.md'`，再执行 revert 与索引重建。原文和 Dreaming 的本地计时状态由工作树保留。
-
-## 存储和索引恢复
-
-- `raw/` 保存原始文档，工具唯一维护的原文目录文件是 `raw/manifest.json`。保留旧版本原文时，建议为它使用稳定路径，以便重读旧事实的证据。
-- `staging/` 保存 `proposed` 页面，`wiki/` 保存发布页，`_archive/` 保存归档。默认检索和 Context Provider 使用发布页目录。
-- `index.md` 达到 150 条页面记录时拆到 `_meta/topic-map.md` 和按类型分组的子索引。目录各文件与 Context Provider 均最多 150 行。日志保留最新 500 条，更早记录进入对应年份的 `log-YYYY.md`。
-- `.wiki-index.sqlite` 使用 FTS5/BM25，并存储入链、出链、类型化关系和召回计数。没有 FTS5 时使用确定性的内存 BM25。工具返回与插件状态会显示 `fts5-bm25` 或 `memory-bm25`。
-- 搜索只更新本地派生数据与被 Git 忽略的 `_meta/recalls.md`。该 Markdown 文件可在 SQLite 丢失时恢复召回时间和次数。手工修改 Markdown、合并其他分支或替换 SQLite 后可运行 `wiki_rebuild_index`。
-
-## 验证
-
-```bash
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
-`tests/bundle.test.ts` 按 Mode Bundle v1 规则检查 `[bundle]` 元数据、四个 Mode 的 `instructions_file` / `text_file` 引用、提示词文件大小和版本一致性。兼容用例使用本机已构建的 Saturn `0.1.2-dev.9` 或更新版本验证四种 Mode 的加载、八份角色工具快照、原生 `spawn_team` v3 的跨 Mode 选择、20 个工具的注册和 Skill 加载。宿主低于 `0.1.2-dev.14` 时，测试脚本会把 `prompts/` 中的外置提示词展开后再交给宿主，以便继续校验同一份业务配置。八份快照还会通过真实 `openai-responses` 网关发送给本地 mock fetch，验证工具定义序列化前后一致。默认查找 Windows 的 `F:/Saturn` 或 WSL2 的 `/mnt/f/Saturn`。在 WSL2 可用 `SATURN_ROOT=/mnt/f/Saturn npm test` 显式指定宿主。未找到默认仓库时，只跳过这 5 项兼容用例。安装校验需要 Saturn `0.1.2-dev.14` 或更新版本：`saturn mode check .`。
+</details>

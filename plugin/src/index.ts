@@ -1,3 +1,4 @@
+import { setupCommands, selectedWikiRoot } from './library.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contextProvider } from './context-provider.js';
@@ -84,13 +85,35 @@ export default {
   kind: 'saturn-registrar',
   apiVersion: 1,
   sdkVersion: '0.1.3-dev.12',
+  setupCommands,
   setup(api: Registrar, config: unknown = {}) {
     let lastEngine: string | undefined;
-    const wiki = new Wiki(api.workspaceRoot, config);
+    const base = new Wiki(api.workspaceRoot, config);
+    let wiki = base;
+    // An in-flight Run must not redirect a write to a new store after a switch.
+    const runRoots = new Map<string, string>();
+    function select(runId?: string) {
+      const root = selectedWikiRoot(api.workspaceRoot, base.config.wikiRoot);
+      if (runId) {
+        const previous = runRoots.get(runId);
+        if (previous && previous !== root) throw new Error('Wiki changed during the Run.');
+        if (!previous) {
+          if (runRoots.size >= 512) runRoots.delete(runRoots.keys().next().value!);
+          runRoots.set(runId, root);
+        }
+      }
+      if (wiki.store.root !== root) {
+        wiki = new Wiki(api.workspaceRoot, { ...base.config, wikiRoot: root });
+        counts = undefined;
+        lastEngine = undefined;
+      }
+      return wiki;
+    }
     let counts: { published_pages: number; pending_staging: number } | undefined;
     const publishStatus = () => {
       if (!api.reportStatus) return;
       try {
+        select();
         const initialized = wiki.store.initialized();
         api.reportStatus({
           ...(lastEngine ? { search_engine: lastEngine } : {}),
@@ -110,6 +133,7 @@ export default {
       api.registerTool(definition, {
         async invoke(input, context) {
           try {
+            const target = select(context.runId);
             let traced: string[] | undefined;
             if (name === 'wiki_promote_staging' && wiki.config.requireVerifyTrace &&
                 api.queryToolExecutions && context.agentSessionId) {
@@ -123,7 +147,7 @@ export default {
                 .filter((p): p is string => p !== undefined);
             }
             const reportCounts = Boolean(api.reportStatus) && (!counts || definition.effects !== 'read');
-            const reply = await executor.run({ name, input, traced, reportCounts }, context.signal);
+            const reply = await executor.run({ name, input, traced, reportCounts, wikiRoot: target.store.root }, context.signal);
             if ('failure' in reply) {
               if (reply.failure.effect !== 'unknown') context.signal.throwIfAborted();
               return reply.failure;
@@ -136,7 +160,7 @@ export default {
               }
               if (name === 'wiki_dream_checkpoint') dreamCheckpointedRuns.add(context.runId);
             }
-            if (reply.counts || (engine && engine !== lastEngine)) {
+            if (target === wiki && (reply.counts || (engine && engine !== lastEngine))) {
               counts = reply.counts ?? counts;
               lastEngine = engine ?? lastEngine;
               publishStatus();
@@ -163,10 +187,11 @@ export default {
     const contextOptions: ContextRegistrationOptions | undefined = wiki.config.contextScope === 'main'
       ? { scope: { kind: 'role', roles: ['main'] } }
       : undefined;
-    api.registerContextProvider(contextProvider(wiki.store), contextOptions);
+    api.registerContextProvider(contextProvider(wiki.store, select), contextOptions);
     publishStatus();
     if (wiki.config.completionGuard !== 'none') {
       api.registerCompletionGuard?.('knowledge-wiki-completion-guard', async ({ runId }) => {
+        const wiki = select(runId);
         if (!wiki.store.initialized()) return { kind: 'allow' };
         if (wiki.config.completionGuard === 'build') {
           const pendingStaging = wiki.store.pageFiles('staging');
@@ -225,7 +250,8 @@ if (!servingWiki && process.argv[1] && path.resolve(process.argv[1]) === fileURL
     if (!name || !Object.hasOwn(toolSpecs, name)) {
       throw new Error('Usage: node plugin/index.mjs <wiki_tool> [input-json] [config-json]');
     }
-    const wiki = new Wiki(process.cwd(), JSON.parse(config));
+    const parsed = JSON.parse(config);
+    const wiki = new Wiki(process.cwd(), { ...parsed, wikiRoot: parsed.wikiRoot ?? selectedWikiRoot(process.cwd()) });
     const result = await wiki.run(name as ToolName, JSON.parse(input));
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
   } catch (error) {
