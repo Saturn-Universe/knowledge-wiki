@@ -126,6 +126,7 @@ relations:
 | --- | --- |
 | `wiki_init` | 可选的 `schemaTemplatePath`、`entityTypes`、`tagTaxonomy`、`initGit`，默认 `initGit: false`。 |
 | `wiki_orient` | 读取 Schema、索引或主题地图，以及最近 20 条操作记录。提取资料时用 `schema_only: true` 仅读取 Schema。 |
+| `wiki_import_artifact` | 在同一 Saturn 用户目录的不同工作区间传递 Markdown。Build 接收 `{id}`，Host 校验接收方、有效期、版本和摘要，再写入 `raw/imports/<sha256>.md`。按摘要去重。仅支持 `saturn.markdown@1`，单份最多 8 MiB。 |
 | `wiki_import_raw` | Build 主代理和 Worker 可传导出凭据 `{path, sha256}`。只导入工作区 `.saturn-wiki/raw/ctf/<event>/<file>.md`，可在 Build 插件配置中设置 `workspaceImportDir` 修改来源目录。目标固定在 Wiki 的 `raw/ctf/` 下，同内容可重试，异内容同名拒绝覆盖。导入后以返回的 `source_ref` 调用 `wiki_trace`。 |
 | `wiki_prepare_batches` | 按 SHA-256 跳过未变更文件，返回每份原文的 `bytes`、`total_lines` 与 `preview` 轻摘要，可传 `entities_by_path`、`trust_by_path`。用 `force: true` 重新发出上次未完成的批次。 |
 | `wiki_upsert_page` | 保留 Phase A 的 CLI 运维入口。建页传 `slug`、`title`、`type`、`entries`，更新另传 `expected_rev`。可选 `tags`、`status`、`confidence`、`trust_tier`、`sources` 和 `links`。 |

@@ -1,5 +1,7 @@
 import { setupCommands, selectedWikiRoot } from './library.js';
 import path from 'node:path';
+import { artifactInput } from './handoff.js';
+import { fail, validate } from './types.js';
 import { fileURLToPath } from 'node:url';
 import { contextProvider } from './context-provider.js';
 import { servingWiki, wikiExecutor } from './worker.js';
@@ -35,6 +37,9 @@ type ContextRegistrationOptions = {
 
 type Registrar = {
   pluginId: string;
+  defineArtifactExchange?(options: { accept: string[] }): {
+    read(id: string): Promise<{ ref: { sha256: string; mediaType: string; contract: string }; bytes: Uint8Array }>;
+  };
   workspaceRoot: string;
   registerTool(
     definition: ReturnType<typeof toolDefinition>,
@@ -122,6 +127,7 @@ export default {
         });
       } catch { /* Status reporting is best effort. */ }
     };
+    const exchange = api.defineArtifactExchange?.({ accept: ['saturn.markdown@1'] });
     const executor = wikiExecutor(api.workspaceRoot, wiki.config);
     const dreamMutatedRuns = new Set<string>();
     const dreamCheckpointedRuns = new Set<string>();
@@ -129,6 +135,7 @@ export default {
       name => !wiki.config.readOnly || readOnlyToolNames.has(name),
     );
     for (const name of toolNames) {
+      if (name === 'wiki_import_artifact' && !exchange) continue;
       const definition = toolDefinition(name, api.pluginId);
       api.registerTool(definition, {
         async invoke(input, context) {
@@ -147,7 +154,22 @@ export default {
                 .filter((p): p is string => p !== undefined);
             }
             const reportCounts = Boolean(api.reportStatus) && (!counts || definition.effects !== 'read');
-            const reply = await executor.run({ name, input, traced, reportCounts, wikiRoot: target.store.root }, context.signal);
+            let document;
+            if (name === 'wiki_import_artifact') {
+              const { id } = validate(artifactInput, input);
+              const received = await exchange!.read(id).catch((error: unknown) => {
+                const code = (error as { code?: string })?.code;
+                if (code === 'ARTIFACT_EXPIRED') fail('E_NOT_FOUND', 'Handoff expired. Request a fresh export.');
+                if (code === 'ARTIFACT_DENIED') fail('E_READ_ONLY', 'Ask the producer to authorize knowledge-wiki.');
+                if (code === 'ARTIFACT_INCOMPATIBLE') fail('E_RAW_TEXT', 'Expected saturn.markdown@1.');
+                if (code === 'ARTIFACT_CORRUPT') fail('E_SOURCE_CHANGED', 'Handoff changed. Request a fresh export.');
+                return fail('E_NOT_FOUND', 'Check the handoff ID and Saturn home.');
+              });
+              if (received.ref.mediaType !== 'text/markdown' || received.ref.contract !== 'saturn.markdown@1')
+                fail('E_RAW_TEXT', 'Expected a Markdown handoff.');
+              document = { sha256: received.ref.sha256, bytes: received.bytes };
+            }
+            const reply = await executor.run({ name, input, document, traced, reportCounts, wikiRoot: target.store.root }, context.signal);
             if ('failure' in reply) {
               if (reply.failure.effect !== 'unknown') context.signal.throwIfAborted();
               return reply.failure;

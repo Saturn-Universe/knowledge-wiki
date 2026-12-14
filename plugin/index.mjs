@@ -30120,14 +30120,17 @@ function importMarkdown(workspace, directory, store, input2) {
     if (error62.code === "ENOENT") fail("E_NOT_FOUND", "Local export missing from this workspace.");
     throw error62;
   }
-  if (digest(bytes) !== input2.sha256) fail("E_SOURCE_CHANGED", "Export changed. Request a fresh export receipt.");
+  return importDocument(store, bytes, input2.sha256, "raw/ctf/" + parts.join("/"));
+}
+var artifactInput = external_exports.strictObject({ id: external_exports.string().regex(/^sx1\.\d{5,6}\.[0-9a-f]{64}$/) });
+function importDocument(store, bytes, sha256, ref = "raw/imports/" + sha256 + ".md") {
+  if (bytes.length > 8 * 1024 * 1024 || digest(bytes) !== sha256) fail("E_SOURCE_CHANGED", "Export changed. Request a fresh export receipt.");
   if (bytes.includes(0) || !Buffer.from(bytes.toString("utf8")).equals(bytes) || !bytes.toString("utf8").trim()) {
     fail("E_RAW_TEXT", "Expected non-empty UTF-8 Markdown.");
   }
-  const ref = "raw/ctf/" + parts.join("/");
   const verify = () => {
     const file2 = store.raw(ref);
-    if (file2.sha256 !== input2.sha256) fail("E_SOURCE_CONFLICT", "Different content already exists. Export under a new event name.");
+    if (file2.sha256 !== sha256) fail("E_SOURCE_CONFLICT", "Different content already exists. Export under a new event name.");
     return file2.path;
   };
   try {
@@ -30759,6 +30762,7 @@ var commitInput = external_exports.strictObject({ message: note.refine((value) =
 var toolSpecs = {
   wiki_init: { schema: initInput, effects: "idempotent_write", description: "Initialize a Knowledge Wiki and its source intake directories." },
   wiki_orient: { schema: orientInput, effects: "read", description: "Read the Wiki schema, index or topic map, and the last 20 log entries. Use schema_only for extraction." },
+  wiki_import_artifact: { schema: artifactInput, effects: "idempotent_write", description: "Import a reviewed Markdown handoff from another workspace by ID. Pass the returned source_ref to wiki_trace." },
   wiki_import_raw: { schema: handoff2, effects: "idempotent_write", description: "Pass the local wikiImport receipt (path and sha256) unchanged. Verify and import one Markdown export without overwriting a different file. Use returned source_ref for wiki_trace." },
   wiki_prepare_batches: { schema: prepareInput, effects: "idempotent_write", description: "Update the raw intake manifest and plan batches with exclusive entity ownership, including bytes, total_lines, and a preview for each document. Dispatch parallel:false batches individually after the parallel phase." },
   wiki_upsert_page: { schema: upsertToolInput, effects: "non_idempotent_write", description: "Create or append sourced facts. Use supersede_entry_id or conflict_with to retain prior facts. Supply expected_rev to update; use entries: [] when changing only typed relations." },
@@ -30847,9 +30851,9 @@ var Wiki = class {
     this.options.onEngine?.(result.engine);
     return result;
   }
-  async run(name, input2, signal, traced) {
+  async run(name, input2, signal, traced, document) {
     const store = this.store;
-    if (this.config.readOnly && (name === "wiki_import_raw" || name === "wiki_prepare_batches")) fail("E_READ_ONLY", "Use a writable Wiki build mode.");
+    if (this.config.readOnly && (name === "wiki_import_artifact" || name === "wiki_import_raw" || name === "wiki_prepare_batches")) fail("E_READ_ONLY", "Use a writable Wiki build mode.");
     const execute = () => {
       signal?.throwIfAborted();
       const spec = toolSpecs[name];
@@ -30877,6 +30881,12 @@ var Wiki = class {
             index: map2 ?? store.read("index.md"),
             recent_log: logRows(store.read("log.md")).slice(-20)
           };
+        }
+        case "wiki_import_artifact": {
+          validate2(artifactInput, input2);
+          if (!document) fail("E_NOT_FOUND", "A Host-verified handoff is required.");
+          const ref = importDocument(store, Buffer.from(document.bytes), document.sha256);
+          return this.prepare({}, now, ref);
         }
         case "wiki_import_raw": {
           const receipt = validate2(handoff2, input2);
@@ -31743,7 +31753,7 @@ if (servingWiki) {
         } });
         wiki.store.beforeWrite = check2;
       }
-      const data = await wiki.run(task.name, task.input, { throwIfAborted: check2 }, task.traced);
+      const data = await wiki.run(task.name, task.input, { throwIfAborted: check2 }, task.traced, task.document);
       if (toolSpecs[task.name].effects === "read") check2();
       let counts;
       if (task.reportCounts) {
@@ -31935,6 +31945,7 @@ var index_default = {
       } catch {
       }
     };
+    const exchange = api.defineArtifactExchange?.({ accept: ["saturn.markdown@1"] });
     const executor = wikiExecutor(api.workspaceRoot, wiki.config);
     const dreamMutatedRuns = /* @__PURE__ */ new Set();
     const dreamCheckpointedRuns = /* @__PURE__ */ new Set();
@@ -31942,6 +31953,7 @@ var index_default = {
       (name) => !wiki.config.readOnly || readOnlyToolNames.has(name)
     );
     for (const name of toolNames) {
+      if (name === "wiki_import_artifact" && !exchange) continue;
       const definition = toolDefinition(name, api.pluginId);
       api.registerTool(definition, {
         async invoke(input2, context) {
@@ -31956,7 +31968,22 @@ var index_default = {
               traced = settled.filter((record2) => record2.toolName === "wiki_trace" && record2.result?.outcome?.status === "success").map((record2) => extractRawPathFromTraceArgs(record2.arguments)).filter((p) => p !== void 0);
             }
             const reportCounts = Boolean(api.reportStatus) && (!counts || definition.effects !== "read");
-            const reply = await executor.run({ name, input: input2, traced, reportCounts, wikiRoot: target.store.root }, context.signal);
+            let document;
+            if (name === "wiki_import_artifact") {
+              const { id } = validate2(artifactInput, input2);
+              const received = await exchange.read(id).catch((error62) => {
+                const code = error62?.code;
+                if (code === "ARTIFACT_EXPIRED") fail("E_NOT_FOUND", "Handoff expired. Request a fresh export.");
+                if (code === "ARTIFACT_DENIED") fail("E_READ_ONLY", "Ask the producer to authorize knowledge-wiki.");
+                if (code === "ARTIFACT_INCOMPATIBLE") fail("E_RAW_TEXT", "Expected saturn.markdown@1.");
+                if (code === "ARTIFACT_CORRUPT") fail("E_SOURCE_CHANGED", "Handoff changed. Request a fresh export.");
+                return fail("E_NOT_FOUND", "Check the handoff ID and Saturn home.");
+              });
+              if (received.ref.mediaType !== "text/markdown" || received.ref.contract !== "saturn.markdown@1")
+                fail("E_RAW_TEXT", "Expected a Markdown handoff.");
+              document = { sha256: received.ref.sha256, bytes: received.bytes };
+            }
+            const reply = await executor.run({ name, input: input2, document, traced, reportCounts, wikiRoot: target.store.root }, context.signal);
             if ("failure" in reply) {
               if (reply.failure.effect !== "unknown") context.signal.throwIfAborted();
               return reply.failure;

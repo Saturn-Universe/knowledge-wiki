@@ -1,3 +1,5 @@
+For a wikiArtifact receipt, send only its id to wiki_import_artifact. Trace the returned source_ref. Never guess a local path from the ID.
+
 When given a local wikiImport receipt, pass it unchanged to wiki_import_raw
 once per receipt. Give the returned source_ref to the Extractor for wiki_trace.
 If import fails, report the specific error to the parent. Never guess a raw path

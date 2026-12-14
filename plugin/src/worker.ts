@@ -6,6 +6,7 @@ type Task = {
   name: ToolName;
   wikiRoot?: string;
   input: unknown;
+  document?: { sha256: string; bytes: Uint8Array };
   traced?: string[];
   reportCounts?: boolean;
   cancelled: Int32Array;
@@ -32,7 +33,7 @@ if (servingWiki) {
         wiki = new Wiki(workerData.root, { ...workerData.config, wikiRoot: task.wikiRoot }, { onEngine: value => { engine = value; } });
         wiki.store.beforeWrite = check;
       }
-      const data = await wiki.run(task.name, task.input, { throwIfAborted: check }, task.traced);
+      const data = await wiki.run(task.name, task.input, { throwIfAborted: check }, task.traced, task.document);
       if (toolSpecs[task.name].effects === 'read') check();
       let counts;
       if (task.reportCounts) {
