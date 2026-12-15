@@ -24,6 +24,28 @@ const ref = 'raw/ctf/demo/report.md';
 const content = '# Example\nSpecificMarker';
 const receipt = { path: '.saturn-wiki/' + ref, sha256: digest(content) };
 
+it('rejects a placeholder before writing the source, manifest or search index through either route', async () => {
+  const { root, wiki, store } = await wikiFixture({ wikiRoot: workspace() });
+  const text = ['---', 'source_type: "ctf-writeup"', '---', '# Example', '- Event: test', '- Status: queued',
+    '## Verified Facts', '- (none recorded)', '## Falsified Hypotheses & Pitfalls', '- (none recorded)', ''].join('\r\n');
+  const sha256 = digest(text);
+  const before = store.manifest();
+  const id = 'sx1.24000.' + 'd'.repeat(64);
+  const local = new Store(root);
+  local.write(receipt.path, text);
+  await expect(wiki.run('wiki_import_raw', { path: receipt.path, sha256 })).rejects.toMatchObject({ code: 'E_RAW_TEXT' });
+  await expect(wiki.run('wiki_import_artifact', { id }, undefined, [], { bytes: Buffer.from(text), sha256 })).rejects.toMatchObject({ code: 'E_RAW_TEXT' });
+  expect(store.manifest()).toEqual(before);
+  expect(store.read(ref)).toBeUndefined();
+  expect(store.read('raw/imports/' + sha256 + '.md')).toBeUndefined();
+  const valid = text + '\n## Methodology Summary\nReviewed.';
+  const note = Buffer.from(text + '\n## Methodology Summary\n- Status: manually reviewed');
+  await expect(wiki.run('wiki_import_artifact', { id }, undefined, [], { bytes: note, sha256: digest(note) }))
+    .resolves.toMatchObject({ source_ref: 'raw/imports/' + digest(note) + '.md' });
+  local.write(receipt.path, valid);
+  await expect(wiki.run('wiki_import_raw', { path: receipt.path, sha256: digest(valid) })).resolves.toMatchObject({ source_ref: ref });
+});
+
 it('imports and traces only the requested local source across roots, including retry', async () => {
   const wikiRoot = workspace();
   const { root, wiki, store } = await wikiFixture({ wikiRoot });

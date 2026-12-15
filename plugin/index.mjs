@@ -30123,11 +30123,29 @@ function importMarkdown(workspace, directory, store, input2) {
   return importDocument(store, bytes, input2.sha256, "raw/ctf/" + parts.join("/"));
 }
 var artifactInput = external_exports.strictObject({ id: external_exports.string().regex(/^sx1\.\d{5,6}\.[0-9a-f]{64}$/) });
+function emptyReport(text) {
+  const source2 = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  if (!source2.startsWith("---\n")) return false;
+  const end = source2.indexOf("\n---\n", 4);
+  if (end < 0 || !/^source_type:[ \t]*["']?ctf-writeup["']?[ \t]*$/m.test(source2.slice(4, end))) return false;
+  let header = true;
+  for (const line of source2.slice(end + 5).split("\n")) {
+    const value = line.trim();
+    if (!value) continue;
+    if (header && (/^#\s/.test(value) || /^- (Event|Category|Status|Points|ElapsedMs|ExportedAt):/.test(value))) continue;
+    header = false;
+    if (/^## (Methodology Summary|Verified Facts|Inferred Facts|Falsified Hypotheses & Pitfalls|Verified & Open Hypotheses)$/.test(value)) continue;
+    if (value !== "- (none recorded)") return false;
+  }
+  return true;
+}
 function importDocument(store, bytes, sha256, ref = "raw/imports/" + sha256 + ".md") {
   if (bytes.length > 8 * 1024 * 1024 || digest(bytes) !== sha256) fail("E_SOURCE_CHANGED", "Export changed. Request a fresh export receipt.");
-  if (bytes.includes(0) || !Buffer.from(bytes.toString("utf8")).equals(bytes) || !bytes.toString("utf8").trim()) {
+  const text = bytes.toString("utf8");
+  if (bytes.includes(0) || !Buffer.from(text).equals(bytes) || !text.trim()) {
     fail("E_RAW_TEXT", "Expected non-empty UTF-8 Markdown.");
   }
+  if (emptyReport(text)) fail("E_RAW_TEXT", "Report has no recorded content. Check the source session before exporting again.");
   const verify = () => {
     const file2 = store.raw(ref);
     if (file2.sha256 !== sha256) fail("E_SOURCE_CONFLICT", "Different content already exists. Export under a new event name.");
